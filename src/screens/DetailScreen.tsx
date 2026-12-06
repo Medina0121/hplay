@@ -1,0 +1,406 @@
+// Pantalla de detalle: ficha completa con su fondo a PÁGINA
+// COMPLETA estilo Cuevana (backdrop + degradados), reparto,
+// géneros, temporadas/episodios, servicio/idioma, Reproducir,
+// Mi Lista, compartir y Relacionados. Port de DetailView.jsx.
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  ImageBackground,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { EpisodeInfo, FullDetail, TitleItem } from '../types';
+import { colors, sizes, spacing } from '../theme';
+import { useApp } from '../state/AppProvider';
+import { EpisodePicker, WatchControls } from '../components/WatchControls';
+import { TitleGrid } from '../components/TitleGrid';
+import { backdropUrl, getDetails, getRelated, getSeasonEpisodes, posterUrl } from '../services/tmdb';
+import type { RootStackParamList } from '../navigation/RootNavigator';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'Detail'>;
+type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+export const DetailScreen = ({ route }: Props): React.JSX.Element => {
+  const navigation = useNavigation<Nav>();
+  const { settings, toggleFav, inMyList, recordPlayback } = useApp();
+  const { type, id } = route.params;
+  const [detail, setDetail] = useState<FullDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [related, setRelated] = useState<TitleItem[]>([]);
+  const [relatedLoading, setRelatedLoading] = useState(false);
+  const [season, setSeason] = useState(1);
+  const [episode, setEpisode] = useState(1);
+  const [episodes, setEpisodes] = useState<EpisodeInfo[]>([]);
+  const [service, setService] = useState(settings.service);
+  const [lang, setLang] = useState(settings.lang);
+  const [shared, setShared] = useState(false);
+
+  useEffect(() => {
+    const load = async (): Promise<void> => {
+      setLoading(true);
+      setLoadError(null);
+      setSeason(1);
+      setEpisode(1);
+      setEpisodes([]);
+      try {
+        const full = await getDetails(type, id);
+        setDetail(full);
+        if (full.type === 'tv' && full.seasons.length > 0) {
+          const found = full.seasons.find((s) => s.season_number > 0) || full.seasons[0];
+          setSeason(found.season_number);
+          try {
+            setEpisodes(await getSeasonEpisodes(id, found.season_number));
+          } catch {
+            setEpisodes([]);
+          }
+        }
+      } catch (e: any) {
+        setLoadError(e?.message || 'No se pudo cargar la ficha.');
+      }
+      setLoading(false);
+      setRelatedLoading(true);
+      try {
+        setRelated(await getRelated(type, id));
+      } catch {
+        setRelated([]);
+      }
+      setRelatedLoading(false);
+    };
+    load();
+  }, [type, id]);
+
+  const changeSeason = useCallback(
+    async (nextSeason: number): Promise<void> => {
+      setSeason(nextSeason);
+      setEpisode(1);
+      try {
+        setEpisodes(await getSeasonEpisodes(id, nextSeason));
+      } catch {
+        setEpisodes([]);
+      }
+    },
+    [id],
+  );
+
+  const goToDetail = useCallback(
+    (item: TitleItem): void => {
+      navigation.navigate('Detail', { type: item.type, id: item.id, title: item.title });
+    },
+    [navigation],
+  );
+
+  const play = useCallback((): void => {
+    if (!detail) {
+      return;
+    }
+    // Un solo toque arranca el video: el Player construye el embed
+    // con autoplay=1 (MovieMaster lo documenta). Guardar en el
+    // historial al arrancar, como hace el web.
+    recordPlayback({
+      id: detail.id,
+      type: detail.type,
+      title: detail.title,
+      poster: detail.poster,
+      season: detail.type === 'tv' ? season : 1,
+      episode: detail.type === 'tv' ? episode : 1,
+      position: 0,
+      duration: 0,
+      lastWatched: new Date().toISOString(),
+    });
+    navigation.navigate('Player', { item: detail, season, episode, service, lang });
+  }, [detail, season, episode, service, lang, navigation, recordPlayback]);
+
+  const shareTitle = useCallback(async (): Promise<void> => {
+    if (!detail) {
+      return;
+    }
+    // Equivalente a "Copiar enlace" del web: comparte la ficha
+    // pública de TMDB (información, NO el video ni su fuente).
+    const tmdbPage =
+      'https://www.themoviedb.org/' + (detail.type === 'tv' ? 'tv' : 'movie') + '/' + detail.id;
+    try {
+      await Share.share({ message: detail.title + ' — mírala en H!Play\n' + tmdbPage });
+      setShared(true);
+      setTimeout(() => setShared(false), 2000);
+    } catch {
+      // Compartir cancelado: no pasa nada.
+    }
+  }, [detail]);
+
+  const isTv = type === 'tv';
+  const durationText = detail?.runtime
+    ? detail.runtime + ' min'
+    : detail?.numberOfSeasons
+      ? detail.numberOfSeasons + (detail.numberOfSeasons === 1 ? ' temporada' : ' temporadas')
+      : null;
+
+  return (
+    <ScrollView style={styles.container}>
+      {detail?.backdrop ? (
+        <ImageBackground
+          source={{ uri: backdropUrl(detail.backdrop) }}
+          style={styles.backdrop}
+          resizeMode="cover">
+          <LinearGradient
+            colors={['rgba(11,11,18,0.25)', 'rgba(11,11,18,0.75)', colors.bg]}
+            locations={[0, 0.55, 1]}
+            style={styles.backdropFade}
+          />
+        </ImageBackground>
+      ) : null}
+
+      <View style={styles.body}>
+        {loading && !detail ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator color={colors.text} />
+            <Text style={styles.muted}>Cargando ficha completa…</Text>
+          </View>
+        ) : null}
+        {loadError && !detail ? <Text style={styles.error}>{loadError}</Text> : null}
+
+        {detail ? (
+          <>
+            <View style={styles.head}>
+              {posterUrl(detail.poster) ? (
+                <Image source={{ uri: posterUrl(detail.poster) }} style={styles.poster} resizeMode="cover" />
+              ) : null}
+              <View style={styles.headInfo}>
+                <Text style={styles.title}>{detail.title}</Text>
+                <Text style={styles.meta}>
+                  {detail.rating ? '★ ' + detail.rating + '  ' : ''}
+                  {detail.year ? detail.year + '  ' : ''}
+                  <Text style={styles.hd}>HD</Text>
+                  {'  ' + (isTv ? 'Serie' : 'Película')}
+                  {durationText ? '  ' + durationText : ''}
+                </Text>
+              </View>
+            </View>
+
+            {detail.overview ? <Text style={styles.overview}>{detail.overview}</Text> : null}
+
+            {detail.genres.length > 0 ? (
+              <View style={styles.chips}>
+                {detail.genres.map((g, i) => {
+                  const gid = (detail.genreIds || [])[i];
+                  return gid ? (
+                    <Pressable
+                      key={g}
+                      style={styles.chip}
+                      onPress={() =>
+                        navigation.navigate('Genre', { id: gid, tipo: detail.type, name: g })
+                      }>
+                      <Text style={styles.chipText}>{g}</Text>
+                    </Pressable>
+                  ) : (
+                    <View key={g} style={styles.chip}>
+                      <Text style={styles.chipText}>{g}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {detail.cast.length > 0 ? (
+              <Text style={styles.cast}>
+                <Text style={styles.castLabel}>Reparto: </Text>
+                {detail.cast.join(', ')}
+              </Text>
+            ) : null}
+
+            {isTv ? (
+              <EpisodePicker
+                seasons={detail.seasons}
+                season={season}
+                episode={episode}
+                episodes={episodes}
+                onSeasonChange={changeSeason}
+                onEpisodeChange={setEpisode}
+              />
+            ) : null}
+
+            <WatchControls
+              service={service}
+              lang={lang}
+              onServiceChange={setService}
+              onLangChange={setLang}
+            />
+
+            <View style={styles.actions}>
+              <Pressable style={styles.playBtn} onPress={play}>
+                <Text style={styles.playLabel}>▶ Reproducir</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.ghostBtn, inMyList(detail.id, detail.type) && styles.favActive]}
+                onPress={() => toggleFav(detail)}>
+                <Text style={styles.ghostLabel}>
+                  {inMyList(detail.id, detail.type) ? '♥ En mi lista' : '♡ Mi lista'}
+                </Text>
+              </Pressable>
+              <Pressable style={styles.ghostBtn} onPress={shareTitle}>
+                <Text style={styles.ghostLabel}>{shared ? '✓ Compartido' : '🔗 Compartir'}</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+
+        <Text style={styles.relatedTitle}>Relacionados</Text>
+        {relatedLoading ? (
+          <Text style={styles.muted}>Cargando relacionados…</Text>
+        ) : (
+          <TitleGrid
+            items={related}
+            onSelect={goToDetail}
+            isFav={inMyList}
+            onToggleFav={toggleFav}
+            emptyText="No hay relacionados para este título."
+          />
+        )}
+        <View style={{ height: 24 }} />
+      </View>
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+  backdrop: {
+    width: '100%',
+    height: 260,
+  },
+  backdropFade: {
+    flex: 1,
+  },
+  body: {
+    paddingHorizontal: spacing.lg,
+    marginTop: -60,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 24,
+  },
+  muted: {
+    color: colors.muted,
+  },
+  error: {
+    color: colors.text,
+    marginTop: 24,
+  },
+  head: {
+    flexDirection: 'row',
+    gap: 14,
+    alignItems: 'flex-end',
+  },
+  poster: {
+    width: 110,
+    aspectRatio: 2 / 3,
+    borderRadius: 10,
+    backgroundColor: colors.bgCard,
+  },
+  headInfo: {
+    flex: 1,
+    paddingBottom: 4,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: '900',
+  },
+  meta: {
+    color: colors.text,
+    marginTop: 6,
+    lineHeight: 20,
+  },
+  hd: {
+    color: colors.cyan,
+    fontWeight: '800',
+  },
+  overview: {
+    color: colors.text,
+    marginTop: spacing.lg,
+    lineHeight: 22,
+    fontSize: sizes.bodyFont,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: spacing.md,
+  },
+  chip: {
+    backgroundColor: colors.bgSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  chipText: {
+    color: colors.text,
+    fontWeight: '700',
+  },
+  cast: {
+    color: colors.muted,
+    marginTop: spacing.md,
+    lineHeight: 20,
+  },
+  castLabel: {
+    color: colors.text,
+    fontWeight: '700',
+  },
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: spacing.lg,
+  },
+  playBtn: {
+    backgroundColor: colors.red,
+    borderRadius: 10,
+    paddingHorizontal: 22,
+    minHeight: 52,
+    justifyContent: 'center',
+  },
+  playLabel: {
+    color: colors.white,
+    fontWeight: '800',
+    fontSize: 16,
+  },
+  ghostBtn: {
+    backgroundColor: colors.bgSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 18,
+    minHeight: 52,
+    justifyContent: 'center',
+  },
+  favActive: {
+    borderColor: colors.pink,
+  },
+  ghostLabel: {
+    color: colors.text,
+    fontWeight: '700',
+  },
+  relatedTitle: {
+    color: colors.text,
+    fontSize: sizes.titleFont,
+    fontWeight: '800',
+    marginTop: spacing.xl,
+  },
+});

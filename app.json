@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0b0b12",
+        "foregroundImage": "./assets/images/icon-760x760.png"
+      },
+      "package": "com.medina0121.hplay",
+      "splash": {
+        "image": "./assets/images/icon-1920x720.png"
+      }
+    },
+    "icon": "./assets/images/icon-760x760.png",
+    "ios": {
+      "splash": {
+        "image": "./assets/images/icon-1920x720.png"
+      }
+    },
+    "name": "H!Play",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "@react-native-tvos/config-tv",
+        {
+          "androidTVBanner": "./assets/images/icon-400x240.png",
+          "appleTVImages": {
+            "icon": "./assets/images/icon-1280x768.png",
+            "iconSmall": "./assets/images/icon-400x240.png",
+            "iconSmall2x": "./assets/images/icon-800x480.png",
+            "topShelf": "./assets/images/icon-1920x720.png",
+            "topShelf2x": "./assets/images/icon-3840x1440.png",
+            "topShelfWide": "./assets/images/icon-2320x720.png",
+            "topShelfWide2x": "./assets/images/icon-4640x1440.png"
+          }
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "scheme": "hplay",
+    "slug": "hplay",
+    "splash": {
+      "backgroundColor": "#0b0b12",
+      "image": "./assets/images/icon-1920x720.png",
+      "resizeMode": "contain"
+    },
+    "userInterfaceStyle": "dark",
+    "version": "1.0.0"
+  }
+}
