@@ -64,8 +64,9 @@ jobs:
       - name: Android SDK (API 35, Expo SDK 58)
         uses: android-actions/setup-android@v3
         with:
-          api-level: 35
-          build-tools: 35.0.0
+          # Sin 'tools': el paquete tools obsoleto ya no existe en el
+          # repositorio de Google y el default del action lo incluye.
+          packages: 'platform-tools build-tools;35.0.0 platforms;android-35'
 
       - name: Instalar dependencias
         run: npm ci
