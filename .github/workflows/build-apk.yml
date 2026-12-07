@@ -7,14 +7,18 @@
 #  - workflow_dispatch manual (input version, ej. v1.0.1)
 #  - push de un tag v* (ej. v1.0.1)
 #
-# Salen dos APK release (firmados con la llave de debug: instalables
-# por sideload, sin Play Store). Release, no debug: el build debug no
-# empaqueta el bundle JS y la app pide Metro; el release lo lleva
-# dentro y abre solo:
+# Salen dos APK release (firmados con el keystore propio del repo,
+# instalables por sideload, sin Play Store). Release, no debug: el
+# build debug no empaqueta el bundle JS y la app pide Metro; el
+# release lo lleva dentro y abre solo:
 #  - HPlay-phone.apk: la app normal de celular
 #  - HPlay-tv.apk: con EXPO_TV=1, para el TV box Mirati
-# Un build release con keystore propio queda para después: requiere
-# guardar una llave que no se puede perder.
+# La firma es estable: el keystore vive en el secreto
+# ANDROID_KEYSTORE_BASE64 (+ contraseñas y alias). Sin él, cada
+# runner generaba su propia llave y no se podía actualizar encima.
+# La llave de TMDB (TMDB_API_KEY) y el código de acceso
+# (HPLAY_ACCESS_CODE) llegan como secretos y se incrustan en el
+# bundle con EXPO_PUBLIC_; nunca van en el repo.
 #
 # Los minutos de Actions en repos privados son 2000 gratis al mes;
 # los dos builds rondan ~30 min en total.
@@ -47,6 +51,9 @@ jobs:
       fail-fast: false
       matrix:
         variant: [phone, tv]
+    env:
+      EXPO_PUBLIC_TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      EXPO_PUBLIC_ACCESS_CODE: ${{ secrets.HPLAY_ACCESS_CODE }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -70,6 +77,12 @@ jobs:
           # repositorio de Google y el default del action lo incluye.
           packages: 'platform-tools build-tools;35.0.0 platforms;android-35'
 
+      - name: Revisar secretos
+        run: |
+          if [ -z "${{ secrets.HPLAY_ACCESS_CODE }}" ]; then echo "Falta el secreto HPLAY_ACCESS_CODE"; exit 1; fi
+          if [ -z "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then echo "Falta el secreto ANDROID_KEYSTORE_BASE64"; exit 1; fi
+          if [ -z "${{ secrets.TMDB_API_KEY }}" ]; then echo "Aviso: falta TMDB_API_KEY, la app saldrá sin llave incluida"; fi
+
       - name: Instalar dependencias
         run: npm ci
 
@@ -83,8 +96,11 @@ jobs:
         if: matrix.variant == 'phone'
         run: npx expo prebuild --platform android --non-interactive
 
+      - name: Llave de firmado
+        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/release.keystore
+
       - name: Compilar APK release
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: ./gradlew :app:assembleRelease --no-daemon -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/android/app/release.keystore" -Pandroid.injected.signing.store.password="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" -Pandroid.injected.signing.key.alias="${{ secrets.ANDROID_KEY_ALIAS }}" -Pandroid.injected.signing.key.password="${{ secrets.ANDROID_KEY_PASSWORD }}"
         working-directory: android
 
       - name: Renombrar APK
@@ -120,7 +136,7 @@ jobs:
             APK de H!Play para instalar por sideload (sin Play Store).
             - HPlay-phone.apk: celular Android.
             - HPlay-tv.apk: TV box Android TV (Mirati).
-            Builds release (firmados con llave de debug). En el celular se instala abriendo el APK; en la TV, pasándolo por USB o con adb install.
+            Builds release (firmados con la llave propia del repo). En el celular se instala abriendo el APK; en la TV, pasándolo por USB o con adb install.
           files: |
             apks/HPlay-phone.apk
             apks/HPlay-tv.apk
