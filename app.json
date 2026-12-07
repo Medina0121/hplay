@@ -5,17 +5,9 @@
         "backgroundColor": "#0b0b12",
         "foregroundImage": "./assets/images/icon-760x760.png"
       },
-      "package": "com.medina0121.hplay",
-      "splash": {
-        "image": "./assets/images/icon-1920x720.png"
-      }
+      "package": "com.medina0121.hplay"
     },
     "icon": "./assets/images/icon-760x760.png",
-    "ios": {
-      "splash": {
-        "image": "./assets/images/icon-1920x720.png"
-      }
-    },
     "name": "H!Play",
     "orientation": "portrait",
     "plugins": [
@@ -34,15 +26,20 @@
           }
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0b0b12",
+          "image": "./assets/images/icon-1920x720.png",
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-status-bar",
+      "expo-font"
     ],
     "scheme": "hplay",
     "slug": "hplay",
-    "splash": {
-      "backgroundColor": "#0b0b12",
-      "image": "./assets/images/icon-1920x720.png",
-      "resizeMode": "contain"
-    },
     "userInterfaceStyle": "dark",
     "version": "1.0.0"
   }

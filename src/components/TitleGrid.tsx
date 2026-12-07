@@ -63,7 +63,7 @@ export const TitleGrid = ({
                 <Text style={styles.moreLabel}>Ver más</Text>
               )}
             </Pressable>
-          ) : null
+          ) : undefined
         }
       />
     )}

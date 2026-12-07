@@ -41,6 +41,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import type { WebViewProps } from 'react-native-webview';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 import { colors, pct, spacing } from '../theme';
@@ -48,6 +49,15 @@ import { useApp } from '../state/AppProvider';
 import { OptionRow } from '../components/WatchControls';
 import { buildEmbedUrl, embedHost, serviceById, SERVICES } from '../services/players';
 import { fmtTime } from '../services/history';
+
+// react-native-webview 14.0.1 declara `class WebView<P = undefined> extends
+// Component<WebViewProps & P>`, así que en JSX las props colapsan a `never`
+// (WebViewProps & undefined). Cast solo de tipos: el componente en runtime
+// es exactamente el mismo; con P = {} las props vuelven a ser WebViewProps.
+const TypedWebView = WebView as unknown as {
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- P={} es intencional: restaura WebViewProps (ver arriba)
+  new (props: WebViewProps): WebView<{}>;
+};
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Player'>;
 
@@ -225,7 +235,7 @@ export const PlayerScreen = ({ route, navigation }: Props): React.JSX.Element =>
             <Text style={styles.loadingText}>Cargando video…</Text>
           </View>
         ) : null}
-        <WebView
+        <TypedWebView
           ref={webRef}
           source={{ uri: embedUrl }}
           style={styles.webview}
