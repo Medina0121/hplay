@@ -21,6 +21,8 @@ name: Build APK
 
 on:
   push:
+    branches:
+        - main
     paths:
       - '.github/workflows/build-apk.yml'
     tags:
