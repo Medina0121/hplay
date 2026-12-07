@@ -12,9 +12,17 @@
 // react-native-webview NO EXISTE el atributo `sandbox`, así que el
 // blindaje se hace con props y con el filtro de navegación:
 //
-//  1. allowsFullscreenVideo={false}: el video no puede tomar la
-//     pantalla completa por su cuenta (el botón nativo de cerrar
-//     siempre queda fuera del WebView y visible).
+//  1. allowsFullscreenVideo={true}: el botón de pantalla completa
+//     del propio reproductor sí funciona (Arturo lo pidió 6 dic
+//     2026). La pantalla completa solo se abre con ese botón
+//     explícito: el sandbox, el filtro de host y
+//     setSupportMultipleWindows={false} siguen bloqueando que el
+//     embed tome la pantalla o abra ventanas al primer toque (eso
+//     fue lo que causó la pantalla negra el 6 dic). Cuando el video
+//     está en pantalla completa, el botón nativo de cerrar queda
+//     oculto (está fuera del WebView): se sale con el botón del
+//     reproductor o con Atrás. Si vuelve la pantalla negra al entrar
+//     a pantalla completa, revertir esto a false.
 //  2. setSupportMultipleWindows={false} (Android): bloquea los
 //     window.open / popunders del embed.
 //  3. onShouldStartLoadWithRequest: solo deja navegar dentro del
@@ -45,8 +53,9 @@
 //     se carga una página local (buildFramedEmbedHtml) que lo
 //     incrusta en un <iframe> con el mismo sandbox del web app
 //     (allow-scripts allow-same-origin allow-forms
-//     allow-presentation, allow="encrypted-media" solo, sin
-//     allowfullscreen). UnLimPlay carga directo: ahí sí funciona
+//     allow-presentation, allow="encrypted-media; fullscreen" +
+//     allowfullscreen para que funcione su botón de pantalla
+//     completa, sin popunders). UnLimPlay carga directo: ahí sí funciona
 //     (verificado en el celular 6 dic 2026).
 //
 // QUÉ NO CUBRE (honesto): el WebView no tiene sandbox, así que un
@@ -284,7 +293,7 @@ export const PlayerView = ({
           style={styles.webview}
           javaScriptEnabled
           domStorageEnabled
-          allowsFullscreenVideo={false}
+          allowsFullscreenVideo
           allowsInlineMediaPlayback
           setSupportMultipleWindows={false}
           mediaPlaybackRequiresUserAction={false}

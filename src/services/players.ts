@@ -78,13 +78,17 @@ export const buildEmbedUrl = (
 // página local y dentro de ella el iframe con el embed. La URL solo
 // lleva IDs numéricos de TMDB y el idioma (enum LAT/ESP/SUB), nada
 // de entrada del usuario. Sin scripts: el reenvío de mm:time lo hace
-// el injectedJavaScript del WebView (ver PlayerView).
+// el injectedJavaScript del WebView (ver PlayerView). El iframe
+// lleva allowfullscreen + allow fullscreen para que funcione el
+// botón de pantalla completa del propio reproductor (Arturo lo pidió
+// 6 dic 2026); el sandbox sigue bloqueando popunders y tomas de
+// pantalla al primer toque.
 export const buildFramedEmbedHtml = (embedUrl: string): string =>
   '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
   + '<style>html,body{margin:0;padding:0;background:#000;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style></head>'
   + '<body><iframe src="'
   + embedUrl
-  + '" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="encrypted-media"></iframe></body></html>';
+  + '" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="encrypted-media; fullscreen" allowfullscreen></iframe></body></html>';
 
 export const serviceById = (id: string): ServiceInfo =>
   SERVICES.find((s) => s.id === id) || SERVICES[0];

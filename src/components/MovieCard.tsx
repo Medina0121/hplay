@@ -1,4 +1,5 @@
-// Tarjeta de título: póster 2:3 con tamaño fijo, título a 2 líneas,
+// Tarjeta de título: póster 2:3 con tamaño fijo (o el ancho que le
+// pase la cuadrícula que mide su contenedor), título a 2 líneas,
 // rating y botón de Mi Lista. En TV, el foco del control remoto
 // pinta el borde con el degradado (vía onFocus/onBlur).
 
@@ -15,13 +16,30 @@ interface Props {
   isFav: boolean;
   onToggleFav: (item: TitleItem) => void;
   rank?: number;
+  // Ancho medido por el contenedor (TitleGrid). Sin él, la tarjeta
+  // usa el fijo de sizes.cardWidth con su marginRight de 10 (filas
+  // horizontales). Con él, el marginRight se quita: la separación la
+  // pone el gap de la cuadrícula.
+  width?: number;
 }
 
-export const MovieCard = ({ item, onSelect, isFav, onToggleFav, rank }: Props): React.JSX.Element => {
+export const MovieCard = ({
+  item,
+  onSelect,
+  isFav,
+  onToggleFav,
+  rank,
+  width,
+}: Props): React.JSX.Element => {
   const [focused, setFocused] = useState(false);
   const uri = posterUrl(item.poster);
   return (
-    <View style={[styles.wrap, focused && styles.wrapFocused]}>
+    <View
+      style={[
+        styles.wrap,
+        focused && styles.wrapFocused,
+        width !== undefined ? { width, marginRight: 0 } : null,
+      ]}>
       <Pressable
         style={styles.card}
         onPress={() => onSelect(item)}

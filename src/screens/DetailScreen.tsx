@@ -16,7 +16,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { EpisodeInfo, FullDetail, TitleItem } from '../types';
 import { colors, sizes, spacing } from '../theme';
@@ -32,6 +32,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
+  const isFocused = useIsFocused();
   const { settings, toggleFav, inMyList, recordPlayback } = useApp();
   const { type, id } = route.params;
   const [detail, setDetail] = useState<FullDetail | null>(null);
@@ -260,7 +261,11 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
               </Pressable>
             </View>
 
-            {playing ? (
+            {/* El reproductor solo vive mientras esta ficha tiene el
+            foco: si se abre otra ficha desde Relacionados, el video
+            se desmonta y su audio se corta (antes seguía sonando
+            debajo). Al volver, se vuelve a montar. */}
+            {playing && isFocused ? (
               <View
                 style={styles.playerWrap}
                 onLayout={(e) => {
