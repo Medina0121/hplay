@@ -42,29 +42,30 @@ jobs:
     name: APK ${{ matrix.variant }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         variant: [phone, tv]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
 
       - name: Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
+      - name: Android SDK (API 35, Expo SDK 58)
         uses: android-actions/setup-android@v3
-
-      - name: Plataforma y build-tools (Expo SDK 58)
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        with:
+          api-level: 35
+          build-tools: 35.0.0
 
       - name: Instalar dependencias
         run: npm ci
