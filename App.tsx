@@ -5,19 +5,25 @@
 
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider } from './src/state/AppProvider';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { AccessGate } from './src/components/AccessGate';
 import { UpdateChecker } from './src/components/UpdateChecker';
 
 const App = (): React.JSX.Element => (
-  <AccessGate>
-    <AppProvider>
-      <StatusBar style="light" />
-      <RootNavigator />
-      <UpdateChecker />
-    </AppProvider>
-  </AccessGate>
+  // SafeAreaProvider explícito: useSafeAreaInsets (búsqueda) lo
+  // necesita como ancestro; NavigationContainer ya trae uno
+  // interno, pero este es el estándar y no estorba anidado.
+  <SafeAreaProvider>
+    <AccessGate>
+      <AppProvider>
+        <StatusBar style="light" />
+        <RootNavigator />
+        <UpdateChecker />
+      </AppProvider>
+    </AccessGate>
+  </SafeAreaProvider>
 );
 
 export default App;

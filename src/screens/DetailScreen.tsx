@@ -6,8 +6,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
-  ImageBackground,
   Pressable,
   ScrollView,
   Share,
@@ -15,16 +13,19 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { EpisodeInfo, FullDetail, TitleItem } from '../types';
-import { colors, sizes, spacing } from '../theme';
+import { colors, isTV, sizes, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { EpisodePicker, WatchControls } from '../components/WatchControls';
 import { PlayerView } from '../components/PlayerView';
 import { TitleGrid } from '../components/TitleGrid';
+import { fmtTime } from '../services/history';
+import { LANGS, serviceById } from '../services/players';
 import {
   FALLBACK_TITLES,
   backdropUrl,
@@ -41,7 +42,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
   const isFocused = useIsFocused();
-  const { settings, toggleFav, inMyList, recordPlayback } = useApp();
+  const { settings, toggleFav, inMyList, recordPlayback, history } = useApp();
   const { type, id } = route.params;
   const [detail, setDetail] = useState<FullDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,6 +147,50 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
     setPlaying(true);
   }, [detail, season, episode, recordPlayback]);
 
+  // En TV, "Reproducir" NO incrusta el video en la ficha: navega a
+  // la pantalla Player a pantalla completa (por encima de las
+  // pestañas, sin sidebar). El embed se carga al entrar. El
+  // reproductor del propio embed sigue pidiendo su toque de play
+  // en UnLimPlay (no documenta autoplay); en MovieMaster el
+  // autoplay=1 arranca solo.
+  const playTv = useCallback((): void => {
+    if (!detail) {
+      return;
+    }
+    recordPlayback({
+      id: detail.id,
+      type: detail.type,
+      title: detail.title,
+      poster: detail.poster,
+      season: detail.type === 'tv' ? season : 1,
+      episode: detail.type === 'tv' ? episode : 1,
+      position: 0,
+      duration: 0,
+      lastWatched: new Date().toISOString(),
+    });
+    navigation.navigate('Player', {
+      item: detail,
+      season,
+      episode,
+      service,
+      lang,
+    });
+  }, [detail, season, episode, service, lang, navigation, recordPlayback]);
+
+  // Progreso guardado de este título (misma temporada/episodio):
+  // para el botón "Continuar viendo" de la ficha de TV.
+  const resumeEntry =
+    history.find(
+      (h) =>
+        h.id === id &&
+        h.type === type &&
+        (h.season || 1) === season &&
+        (h.episode || 1) === episode &&
+        h.duration > 0 &&
+        h.position > 30 &&
+        h.position < h.duration - 10,
+    ) || null;
+
   const shareTitle = useCallback(async (): Promise<void> => {
     if (!detail) {
       return;
@@ -170,19 +215,181 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
       ? detail.numberOfSeasons + (detail.numberOfSeasons === 1 ? ' temporada' : ' temporadas')
       : null;
 
+  // ===== FICHA DE TV (7 dic 2026) =====
+  // La ficha de celular no sirve en TV: el reproductor incrustado
+  // obligaba a darle a "Reproducir" y luego a agrandar la pantalla
+  // a mano, y todo quedaba en una columna angosta. En TV la ficha
+  // es de dos columnas (póster + información), el selector de
+  // servidor e idioma va debajo de la sinopsis, el botón Reproducir
+  // es grande y tiene el foco inicial, y al pulsarlo se abre el
+  // reproductor a pantalla completa. La rama de celular de abajo
+  // NO se toca.
+  if (isTV) {
+    const langLabel = (LANGS.find((l) => l.value === lang) || LANGS[0]).label;
+    return (
+      <ScrollView style={styles.tvContainer}>
+        {loading && !detail ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator color={colors.text} />
+            <Text style={styles.muted}>Cargando ficha completa…</Text>
+          </View>
+        ) : null}
+        {loadError && !detail ? <Text style={styles.error}>{loadError}</Text> : null}
+
+        {detail ? (
+          <>
+            <View style={styles.tvRow}>
+              {posterUrl(detail.poster) ? (
+                <Image
+                  source={{ uri: posterUrl(detail.poster) }}
+                  style={styles.tvPoster}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                  recyclingKey={posterUrl(detail.poster)}
+                />
+              ) : null}
+              <View style={styles.tvInfo}>
+                <Text style={styles.tvTitle}>{detail.title}</Text>
+                <Text style={styles.tvMeta}>
+                  {detail.rating ? '★ ' + detail.rating + '  ' : ''}
+                  {detail.year ? detail.year + '  ' : ''}
+                  <Text style={styles.hd}>HD</Text>
+                  {'  ' + (isTv ? 'Serie' : 'Película')}
+                  {durationText ? '  ' + durationText : ''}
+                </Text>
+                {detail.overview ? (
+                  <Text style={styles.tvOverview}>{detail.overview}</Text>
+                ) : null}
+                {detail.genres.length > 0 ? (
+                  <View style={styles.chips}>
+                    {detail.genres.map((g, i) => {
+                      const gid = (detail.genreIds || [])[i];
+                      return gid ? (
+                        <Pressable
+                          key={g}
+                          style={styles.chip}
+                          onPress={() =>
+                            navigation.navigate('Genre', { id: gid, tipo: detail.type, name: g })
+                          }>
+                          <Text style={styles.chipText}>{g}</Text>
+                        </Pressable>
+                      ) : (
+                        <View key={g} style={styles.chip}>
+                          <Text style={styles.chipText}>{g}</Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
+                {detail.cast.length > 0 ? (
+                  <Text style={styles.cast}>
+                    <Text style={styles.castLabel}>Reparto: </Text>
+                    {detail.cast.join(', ')}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            {isTv ? (
+              <EpisodePicker
+                seasons={detail.seasons}
+                season={season}
+                episode={episode}
+                episodes={episodes}
+                onSeasonChange={changeSeason}
+                onEpisodeChange={setEpisode}
+              />
+            ) : null}
+
+            <WatchControls
+              service={service}
+              lang={lang}
+              onServiceChange={setService}
+              onLangChange={setLang}
+            />
+
+            <View style={styles.tvActions}>
+              <Pressable style={styles.tvPlayBtn} onPress={playTv} hasTVPreferredFocus>
+                <View style={styles.btnContent}>
+                  <Ionicons name="play" size={22} color={colors.white} />
+                  <Text style={styles.tvPlayLabel}>Reproducir</Text>
+                </View>
+              </Pressable>
+              {resumeEntry ? (
+                <Pressable style={styles.tvGhostBtn} onPress={playTv}>
+                  <View style={styles.btnContent}>
+                    <Ionicons name="play-circle" size={20} color={colors.text} />
+                    <Text style={styles.ghostLabel}>
+                      Continuar viendo · {fmtTime(resumeEntry.position)}
+                    </Text>
+                  </View>
+                </Pressable>
+              ) : null}
+              <Pressable
+                style={[styles.tvGhostBtn, inMyList(detail.id, detail.type) && styles.favActive]}
+                onPress={() => toggleFav(detail)}>
+                <View style={styles.btnContent}>
+                  <Ionicons
+                    name={inMyList(detail.id, detail.type) ? 'heart' : 'heart-outline'}
+                    size={20}
+                    color={inMyList(detail.id, detail.type) ? colors.pink : colors.text}
+                  />
+                  <Text style={styles.ghostLabel}>
+                    {inMyList(detail.id, detail.type) ? 'En mi lista' : 'Mi lista'}
+                  </Text>
+                </View>
+              </Pressable>
+              <Pressable style={styles.tvGhostBtn} onPress={shareTitle}>
+                <View style={styles.btnContent}>
+                  <Ionicons
+                    name={shared ? 'checkmark' : 'share-social'}
+                    size={20}
+                    color={colors.text}
+                  />
+                  <Text style={styles.ghostLabel}>{shared ? 'Compartido' : 'Compartir'}</Text>
+                </View>
+              </Pressable>
+            </View>
+            <Text style={styles.tvServiceLine}>
+              Se reproducirá con {serviceById(service).shortLabel} · {langLabel}
+            </Text>
+
+            <Text style={styles.relatedTitle}>Relacionados</Text>
+            {relatedLoading ? (
+              <Text style={styles.muted}>Cargando relacionados…</Text>
+            ) : (
+              <TitleGrid
+                items={related}
+                onSelect={goToDetail}
+                emptyText="No hay relacionados para este título."
+              />
+            )}
+            <View style={{ height: 24 }} />
+          </>
+        ) : null}
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView ref={scrollRef} style={styles.container}>
       {detail?.backdrop ? (
-        <ImageBackground
-          source={{ uri: backdropUrl(detail.backdrop) }}
-          style={styles.backdrop}
-          resizeMode="cover">
+        <View style={styles.backdrop}>
+          <Image
+            source={{ uri: backdropUrl(detail.backdrop) }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
+            recyclingKey={backdropUrl(detail.backdrop)}
+          />
           <LinearGradient
             colors={['rgba(11,11,18,0.25)', 'rgba(11,11,18,0.75)', colors.bg]}
             locations={[0, 0.55, 1]}
             style={styles.backdropFade}
           />
-        </ImageBackground>
+        </View>
       ) : (
         // Sin backdrop (catálogo de ejemplo o ficha sin imagen) la
         // pantalla quedaba negra. Degradado + póster grande en vez
@@ -200,7 +407,10 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
               <Image
                 source={{ uri: posterUrl(detail.poster) }}
                 style={styles.placeholderPoster}
-                resizeMode="cover"
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={0}
+                recyclingKey={posterUrl(detail.poster)}
               />
             ) : null}
           </View>
@@ -225,7 +435,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
           <>
             <View style={styles.head}>
               {posterUrl(detail.poster) ? (
-                <Image source={{ uri: posterUrl(detail.poster) }} style={styles.poster} resizeMode="cover" />
+                <Image
+                  source={{ uri: posterUrl(detail.poster) }}
+                  style={styles.poster}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                  recyclingKey={posterUrl(detail.poster)}
+                />
               ) : null}
               <View style={styles.headInfo}>
                 <Text style={styles.title}>{detail.title}</Text>
@@ -532,5 +749,76 @@ const styles = StyleSheet.create({
     fontSize: sizes.titleFont,
     fontWeight: '800',
     marginTop: spacing.xl,
+  },
+  // ---- Ficha de TV ----
+  tvContainer: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 32,
+    paddingTop: 24,
+  },
+  tvRow: {
+    flexDirection: 'row',
+    gap: 28,
+    alignItems: 'flex-start',
+  },
+  tvPoster: {
+    width: 220,
+    aspectRatio: 2 / 3,
+    borderRadius: 12,
+    backgroundColor: colors.bgCard,
+  },
+  tvInfo: {
+    flex: 1,
+  },
+  tvTitle: {
+    color: colors.text,
+    fontSize: 34,
+    fontWeight: '900',
+    lineHeight: 40,
+  },
+  tvMeta: {
+    color: colors.text,
+    fontSize: 18,
+    marginTop: 8,
+    lineHeight: 24,
+  },
+  tvOverview: {
+    color: colors.text,
+    fontSize: 18,
+    lineHeight: 27,
+    marginTop: spacing.lg,
+  },
+  tvActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginTop: spacing.xl,
+  },
+  tvPlayBtn: {
+    backgroundColor: colors.red,
+    borderRadius: 12,
+    paddingHorizontal: 32,
+    minHeight: 64,
+    justifyContent: 'center',
+  },
+  tvPlayLabel: {
+    color: colors.white,
+    fontWeight: '800',
+    fontSize: 20,
+  },
+  tvGhostBtn: {
+    backgroundColor: colors.bgSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 22,
+    minHeight: 64,
+    justifyContent: 'center',
+  },
+  tvServiceLine: {
+    color: colors.muted,
+    fontSize: sizes.smallFont,
+    marginTop: spacing.md,
   },
 });

@@ -2,7 +2,8 @@
 // Port de la sección home de App.jsx del web app.
 
 import React, { useCallback } from 'react';
-import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -49,6 +50,15 @@ export const HomeScreen = (): React.JSX.Element => {
       });
     },
     [navigation, settings],
+  );
+
+  // Callbacks estables para el héroe: sin useCallback, HeroSlide
+  // (memo) re-renderizaría en cada cambio del catálogo.
+  const heroPlay = useCallback(
+    (item: TitleItem): void => {
+      playItem(item, 1, 1);
+    },
+    [playItem],
   );
 
   const resume = useCallback(
@@ -98,7 +108,7 @@ export const HomeScreen = (): React.JSX.Element => {
         <>
           <HeroCarousel
             items={catalog.trending}
-            onPlay={(item) => playItem(item, 1, 1)}
+            onPlay={heroPlay}
             onInfo={goToDetail}
           />
 
@@ -114,6 +124,10 @@ export const HomeScreen = (): React.JSX.Element => {
                 data={history.slice(0, 10)}
                 horizontal
                 showsHorizontalScrollIndicator={false}
+                removeClippedSubviews
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                initialNumToRender={4}
                 keyExtractor={(h) => h.type + '-' + h.id + '-' + h.season + 'x' + h.episode}
                 renderItem={({ item: h }) => {
                   const percent =
@@ -122,7 +136,14 @@ export const HomeScreen = (): React.JSX.Element => {
                   return (
                     <Pressable style={styles.historyCard} onPress={() => resume(h)}>
                       {uri ? (
-                        <Image source={{ uri }} style={styles.historyPoster} resizeMode="cover" />
+                        <Image
+                          source={{ uri }}
+                          style={styles.historyPoster}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={0}
+                          recyclingKey={uri}
+                        />
                       ) : (
                         <View style={[styles.historyPoster, styles.noPoster]}>
                           <Text style={styles.noPosterText}>{h.title}</Text>

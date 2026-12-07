@@ -2,7 +2,8 @@
 // progreso; tocar reanuda en el minuto guardado.
 
 import React, { useCallback } from 'react';
-import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { HistoryEntry } from '../types';
@@ -55,6 +56,10 @@ export const HistoryScreen = (): React.JSX.Element => {
           </Pressable>
           <FlatList
             data={history}
+            removeClippedSubviews
+            maxToRenderPerBatch={8}
+            windowSize={7}
+            initialNumToRender={10}
             keyExtractor={(h) => h.type + '-' + h.id + '-' + h.season + 'x' + h.episode}
             renderItem={({ item: h }) => {
               const percent =
@@ -63,7 +68,14 @@ export const HistoryScreen = (): React.JSX.Element => {
               return (
                 <Pressable style={styles.row} onPress={() => resume(h)}>
                   {uri ? (
-                    <Image source={{ uri }} style={styles.poster} resizeMode="cover" />
+                    <Image
+                      source={{ uri }}
+                      style={styles.poster}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      transition={0}
+                      recyclingKey={uri}
+                    />
                   ) : (
                     <View style={[styles.poster, styles.noPoster]}>
                       <Text style={styles.noPosterText}>{h.title}</Text>

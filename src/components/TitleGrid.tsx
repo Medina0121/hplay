@@ -15,12 +15,18 @@ interface Props {
   hasMore?: boolean;
   loadingMore?: boolean;
   emptyText?: string;
+  // scrollable: la cuadrícula hace scroll por sí misma (búsqueda).
+  // Sin él, la lista está apagada y el scroll lo lleva el
+  // ScrollView padre (fichas, Películas, Series). Encender el
+  // scroll en esos padres rompería el gesto, así que por defecto
+  // sigue apagado.
+  scrollable?: boolean;
 }
 
 const numColumns = isTV ? 5 : 3;
 const GRID_GAP = 10;
 
-export const TitleGrid = ({
+export const TitleGrid = React.memo(({
   title,
   items,
   onSelect,
@@ -28,6 +34,7 @@ export const TitleGrid = ({
   hasMore,
   loadingMore,
   emptyText,
+  scrollable,
 }: Props): React.JSX.Element => {
   const [sectionWidth, setSectionWidth] = useState(0);
   // Ancho real de cada tarjeta: el fijo (122 en celular) NO cabe en
@@ -46,7 +53,9 @@ export const TitleGrid = ({
   const cardWidth = Math.min(sizes.cardWidth, measured);
 
   return (
-    <View style={styles.section} onLayout={(e) => setSectionWidth(e.nativeEvent.layout.width)}>
+    <View
+      style={[styles.section, scrollable && styles.sectionScrollable]}
+      onLayout={(e) => setSectionWidth(e.nativeEvent.layout.width)}>
       {title ? <Text style={styles.heading}>{title}</Text> : null}
       {items.length === 0 ? (
         <Text style={styles.muted}>{emptyText || 'No hay títulos por aquí.'}</Text>
@@ -54,7 +63,17 @@ export const TitleGrid = ({
         <FlatList
           data={items}
           numColumns={numColumns}
-          scrollEnabled={false}
+          scrollEnabled={Boolean(scrollable)}
+          // Con teclado abierto (búsqueda), el primer toque en una
+          // tarjeta debe elegirla, no solo cerrar el teclado.
+          keyboardShouldPersistTaps="handled"
+          // Virtualización solo cuando esta lista hace scroll: con
+          // scrollEnabled=false, recortar hijos en blanco al mover
+          // el ScrollView padre dejaría huecos en la cuadrícula.
+          removeClippedSubviews={Boolean(scrollable)}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          initialNumToRender={9}
           keyExtractor={(it) => it.type + '-' + it.id}
           columnWrapperStyle={styles.row}
           renderItem={({ item }) => (
@@ -78,12 +97,20 @@ export const TitleGrid = ({
       )}
     </View>
   );
-};
+});
+
+TitleGrid.displayName = 'TitleGrid';
 
 const styles = StyleSheet.create({
   section: {
     marginTop: spacing.lg,
     paddingHorizontal: spacing.lg,
+  },
+  // Con scroll propio, la sección llena el espacio que queda en la
+  // pantalla: sin flex:1 la lista mediría lo que miden sus hijos y
+  // no habría área para deslizar.
+  sectionScrollable: {
+    flex: 1,
   },
   heading: {
     color: colors.text,

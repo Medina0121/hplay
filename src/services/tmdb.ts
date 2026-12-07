@@ -18,8 +18,16 @@ import type {
 import { getStoredKey, saveStoredKey } from './storage';
 
 // Base de la API y de las imágenes de TMDB.
+// Tamaños elegidos para el Mirati (1 GB RAM): el póster se pide en
+// w342 (las tarjetas miden 122-168 px; w500 era 3-4 veces más
+// píxel del necesario y cada pantalla cargaba decenas a la vez) y
+// el backdrop en w780 (antes era "original", varios MB por imagen,
+// y en la TV el héroe quedaba negro porque no terminaba de
+// decodificar). Un solo tamaño por tipo = una sola descarga en
+// caché para todas las pantallas.
 export const TMDB_BASE = 'https://api.themoviedb.org/3';
 export const IMG_W185 = 'https://image.tmdb.org/t/p/w185';
+export const IMG_W342 = 'https://image.tmdb.org/t/p/w342';
 export const IMG_W500 = 'https://image.tmdb.org/t/p/w500';
 export const IMG_W780 = 'https://image.tmdb.org/t/p/w780';
 export const IMG_ORIGINAL = 'https://image.tmdb.org/t/p/original';
@@ -148,10 +156,10 @@ export const normalizeItem = (raw: any, type?: TitleType): TitleItem => ({
 });
 
 export const posterUrl = (path: string | null, size?: string): string =>
-  path ? (size || IMG_W500) + path : '';
+  path ? (size || IMG_W342) + path : '';
 
-export const backdropUrl = (path: string | null): string =>
-  path ? IMG_ORIGINAL + path : '';
+export const backdropUrl = (path: string | null, size?: string): string =>
+  path ? (size || IMG_W780) + path : '';
 
 export const pageResult = (data: any, type: TitleType): PageResult => ({
   items: (data.results || []).map((r: any) => normalizeItem(r, type)),

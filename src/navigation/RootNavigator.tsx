@@ -11,7 +11,7 @@
 // En celular se queda la barra inferior de siempre. Los iconos son
 // Ionicons, no emojis.
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NavigationContainer } from '@react-navigation/native';
@@ -75,40 +75,84 @@ const TAB_LABELS: Record<keyof TabParamList, string> = {
 // enfocables: con el control remoto se baja por ellos y a la derecha
 // se entra al contenido. Ajustes no es un tab, es pantalla del stack:
 // se llega con getParent().
-const TvSidebar = ({ state, navigation }: BottomTabBarProps): React.JSX.Element => (
-  <View style={styles.sidebar}>
-    <Text style={styles.sidebarLogo}>H!Play</Text>
-    {state.routes.map((route, index) => {
-      const focused = state.index === index;
-      const name = route.name as keyof TabParamList;
-      return (
-        <Pressable
-          key={route.key}
-          style={[styles.sidebarItem, focused && styles.sidebarItemActive]}
-          onPress={() => navigation.navigate(route.name)}
-          hasTVPreferredFocus={index === 0}
-          accessibilityLabel={TAB_LABELS[name]}>
-          <Ionicons
-            name={TAB_ICONS[name]}
-            size={26}
-            color={focused ? colors.white : colors.muted}
-          />
-          <Text style={[styles.sidebarLabel, focused && styles.sidebarLabelActive]}>
-            {TAB_LABELS[name]}
-          </Text>
-        </Pressable>
-      );
-    })}
-    <View style={styles.sidebarSpacer} />
-    <Pressable
-      style={styles.sidebarItem}
-      onPress={() => navigation.getParent()?.navigate('Settings')}
-      accessibilityLabel="Ajustes">
-      <Ionicons name="settings" size={26} color={colors.muted} />
-      <Text style={styles.sidebarLabel}>Ajustes</Text>
-    </Pressable>
-  </View>
-);
+//
+// FOCO (7 dic 2026): antes no había ninguna marca de dónde estaba
+// el control remoto en el menú: la ruta activa era roja, pero el
+// FOCO no se veía y uno se perdía. Ahora cada ítem tiene dos
+// estados distintos y visibles: ACTIVO (fondo rojo, la sección
+// donde se está) y ENFOCADO (borde cian + fondo suave, donde está
+// el control). Si un ítem está activo y enfocado a la vez, queda
+// rojo con borde blanco.
+const TvSidebar = React.memo(({ state, navigation }: BottomTabBarProps): React.JSX.Element => {
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const clearFocus = (key: string): void => {
+    setFocusedKey((cur) => (cur === key ? null : cur));
+  };
+  return (
+    <View style={styles.sidebar}>
+      <Text style={styles.sidebarLogo}>H!Play</Text>
+      {state.routes.map((route, index) => {
+        const focused = state.index === index;
+        const name = route.name as keyof TabParamList;
+        const hasFocus = focusedKey === route.key;
+        return (
+          <Pressable
+            key={route.key}
+            style={[
+              styles.sidebarItem,
+              focused && styles.sidebarItemActive,
+              hasFocus && styles.sidebarItemFocused,
+              focused && hasFocus && styles.sidebarItemActiveFocused,
+            ]}
+            onPress={() => navigation.navigate(route.name)}
+            onFocus={() => setFocusedKey(route.key)}
+            onBlur={() => clearFocus(route.key)}
+            hasTVPreferredFocus={index === 0}
+            accessibilityLabel={TAB_LABELS[name]}>
+            <Ionicons
+              name={TAB_ICONS[name]}
+              size={26}
+              color={focused || hasFocus ? colors.white : colors.muted}
+            />
+            <Text
+              style={[
+                styles.sidebarLabel,
+                focused && styles.sidebarLabelActive,
+                hasFocus && !focused && styles.sidebarLabelFocused,
+              ]}>
+              {TAB_LABELS[name]}
+            </Text>
+          </Pressable>
+        );
+      })}
+      <View style={styles.sidebarSpacer} />
+      <Pressable
+        style={[
+          styles.sidebarItem,
+          focusedKey === 'settings' && styles.sidebarItemFocused,
+        ]}
+        onPress={() => navigation.getParent()?.navigate('Settings')}
+        onFocus={() => setFocusedKey('settings')}
+        onBlur={() => clearFocus('settings')}
+        accessibilityLabel="Ajustes">
+        <Ionicons
+          name="settings"
+          size={26}
+          color={focusedKey === 'settings' ? colors.white : colors.muted}
+        />
+        <Text
+          style={[
+            styles.sidebarLabel,
+            focusedKey === 'settings' && styles.sidebarLabelFocused,
+          ]}>
+          Ajustes
+        </Text>
+      </Pressable>
+    </View>
+  );
+});
+
+TvSidebar.displayName = 'TvSidebar';
 
 const Tabs = (): React.JSX.Element => (
   <Tab.Navigator
@@ -231,9 +275,21 @@ const styles = StyleSheet.create({
     minHeight: 56,
     borderRadius: 10,
     paddingHorizontal: 12,
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
   sidebarItemActive: {
     backgroundColor: colors.red,
+  },
+  // Foco del control remoto: borde cian + fondo suave. Distinto
+  // del activo (rojo), para que siempre se sepa dónde está el
+  // control y en qué sección se está.
+  sidebarItemFocused: {
+    borderColor: colors.cyan,
+    backgroundColor: colors.bgSoft,
+  },
+  sidebarItemActiveFocused: {
+    borderColor: colors.white,
   },
   sidebarLabel: {
     color: colors.muted,
@@ -242,6 +298,10 @@ const styles = StyleSheet.create({
   },
   sidebarLabelActive: {
     color: colors.white,
+    fontWeight: '800',
+  },
+  sidebarLabelFocused: {
+    color: colors.text,
     fontWeight: '800',
   },
   sidebarSpacer: {

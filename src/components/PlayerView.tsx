@@ -67,18 +67,19 @@
 // =====================================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import type { WebViewProps } from 'react-native-webview';
 import type { TitleItem } from '../types';
-import { colors, pct, spacing } from '../theme';
+import { colors, isTV, pct, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { OptionRow } from './WatchControls';
 import {
   buildEmbedUrl,
   buildFramedEmbedHtml,
   embedHost,
+  LANGS,
   MOVIEMASTER,
   serviceById,
   SERVICES,
@@ -210,6 +211,20 @@ export const PlayerView = ({
     onClose();
   }, [saveProgress, onClose]);
 
+  // Atrás del sistema (botón Atrás de Android / del control de TV)
+  // cierra el reproductor y guarda el minuto: sin esto, en la
+  // pantalla completa el único escape era el botón en pantalla.
+  useEffect(() => {
+    if (layout !== 'full') {
+      return undefined;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closePlayer();
+      return true;
+    });
+    return () => sub.remove();
+  }, [layout, closePlayer]);
+
   // Filtro de navegación: solo el host del embed (y about:blank).
   // Todo lo demás (popunders, redirecciones, anuncios) se rechaza.
   const shouldStartLoad = useCallback(
@@ -247,10 +262,23 @@ export const PlayerView = ({
 
   const percent = duration > 0 ? Math.min(100, Math.round((position / duration) * 100)) : 0;
 
+  // Pantalla completa de TV: el WebView llena la pantalla (sin
+  // sidebar ni header encima: Player es pantalla del stack). Sin
+  // selectores: el servicio y el idioma ya se eligieron en la
+  // ficha; aquí solo queda cambiar de servicio si el video no
+  // carga. El botón Cerrar y Atrás siempre están disponibles.
+  const tvFull = layout === 'full' && isTV;
+  const langLabel = (LANGS.find((l) => l.value === lang) || LANGS[0]).label;
+
   return (
-    <View style={[styles.container, layout === 'full' && styles.containerFull]}>
+    <View
+      style={[
+        styles.container,
+        layout === 'full' && styles.containerFull,
+        tvFull && styles.tvFullContainer,
+      ]}>
       {/* Encabezado NATIVO, fuera del WebView: siempre visible. */}
-      <View style={styles.header}>
+      <View style={[styles.header, tvFull && styles.tvFullHeader]}>
         <Text style={styles.title} numberOfLines={1}>
           {title}
         </Text>
@@ -262,32 +290,45 @@ export const PlayerView = ({
         </Pressable>
       </View>
 
-      <View style={styles.pickers}>
-        <OptionRow
-          label="Servicio:"
-          options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
-          selected={service}
-          onSelect={(v) => setService(String(v))}
-        />
-        {activeService.warning ? (
-          <View style={styles.warningRow}>
-            <Ionicons name="warning" size={16} color="#ffcc00" />
-            <Text style={styles.warning}>{activeService.warning}</Text>
-          </View>
-        ) : null}
-        <OptionRow
-          label="Idioma (MovieMaster):"
-          options={[
-            { value: 'LAT', label: 'Latino' },
-            { value: 'ESP', label: 'Español (España)' },
-            { value: 'SUB', label: 'Subtitulado' },
-          ]}
-          selected={lang}
-          onSelect={(v) => setLang(String(v))}
-        />
-      </View>
+      {tvFull ? null : (
+        <View style={styles.pickers}>
+          <OptionRow
+            label="Servicio:"
+            options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
+            selected={service}
+            onSelect={(v) => setService(String(v))}
+          />
+          {activeService.warning ? (
+            <View style={styles.warningRow}>
+              <Ionicons name="warning" size={16} color="#ffcc00" />
+              <Text style={styles.warning}>{activeService.warning}</Text>
+            </View>
+          ) : null}
+          <OptionRow
+            label="Idioma (MovieMaster):"
+            options={[
+              { value: 'LAT', label: 'Latino' },
+              { value: 'ESP', label: 'Español (España)' },
+              { value: 'SUB', label: 'Subtitulado' },
+            ]}
+            selected={lang}
+            onSelect={(v) => setLang(String(v))}
+          />
+        </View>
+      )}
+      {tvFull && activeService.warning ? (
+        <View style={[styles.warningRow, styles.tvFullWarning]}>
+          <Ionicons name="warning" size={16} color="#ffcc00" />
+          <Text style={styles.warning}>{activeService.warning}</Text>
+        </View>
+      ) : null}
 
-      <View style={[styles.frameWrap, layout === 'full' ? styles.frameFull : styles.frameInline]}>
+      <View
+        style={[
+          styles.frameWrap,
+          layout === 'full' ? styles.frameFull : styles.frameInline,
+          tvFull && styles.tvFullFrame,
+        ]}>
         {webLoading ? (
           <View style={styles.loadingOverlay}>
             <ActivityIndicator color={colors.text} size="large" />
@@ -312,37 +353,46 @@ export const PlayerView = ({
         />
       </View>
 
-      <View style={styles.progress}>
-        <Text style={styles.progressText}>
-          {duration > 0 ? fmtTime(position) + ' / ' + fmtTime(duration) : 'Reproduciendo…'}
-        </Text>
-        <View style={styles.progressBar}>
-          <View style={[styles.progressFill, { width: pct(percent) }]} />
+      <View style={tvFull ? styles.tvFullBottom : undefined}>
+        {tvFull ? (
+          <Text style={styles.tvFullServiceLine}>
+            {activeService.shortLabel} · {langLabel}
+          </Text>
+        ) : null}
+        <View style={styles.progress}>
+          <Text style={styles.progressText}>
+            {duration > 0 ? fmtTime(position) + ' / ' + fmtTime(duration) : 'Reproduciendo…'}
+          </Text>
+          <View style={styles.progressBar}>
+            <View style={[styles.progressFill, { width: pct(percent) }]} />
+          </View>
         </View>
-      </View>
 
-      <View style={styles.controls}>
-        <Pressable style={styles.ghostBtn} onPress={() => webRef.current?.reload()}>
-          <View style={styles.btnContent}>
-            <Ionicons name="refresh" size={18} color={colors.text} />
-            <Text style={styles.ghostLabel}>Recargar</Text>
-          </View>
-        </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={() => setService(otherService.id)}>
-          <Text style={styles.ghostLabel}>Cambiar a {otherService.shortLabel}</Text>
-        </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={closePlayer}>
-          <View style={styles.btnContent}>
-            <Ionicons name="close" size={18} color={colors.text} />
-            <Text style={styles.ghostLabel}>Cerrar</Text>
-          </View>
-        </Pressable>
-      </View>
+        <View style={styles.controls}>
+          <Pressable style={styles.ghostBtn} onPress={() => webRef.current?.reload()}>
+            <View style={styles.btnContent}>
+              <Ionicons name="refresh" size={18} color={colors.text} />
+              <Text style={styles.ghostLabel}>Recargar</Text>
+            </View>
+          </Pressable>
+          <Pressable style={styles.ghostBtn} onPress={() => setService(otherService.id)}>
+            <Text style={styles.ghostLabel}>Cambiar a {otherService.shortLabel}</Text>
+          </Pressable>
+          <Pressable style={styles.ghostBtn} onPress={closePlayer}>
+            <View style={styles.btnContent}>
+              <Ionicons name="close" size={18} color={colors.text} />
+              <Text style={styles.ghostLabel}>Cerrar</Text>
+            </View>
+          </Pressable>
+        </View>
 
-      <Text style={styles.help}>
-        ¿El video no carga o se congela? Prueba con el otro servicio. El video se ve solo dentro de
-        H!Play.
-      </Text>
+        {tvFull ? null : (
+          <Text style={styles.help}>
+            ¿El video no carga o se congela? Prueba con el otro servicio. El video se ve solo
+            dentro de H!Play.
+          </Text>
+        )}
+      </View>
     </View>
   );
 };
@@ -354,6 +404,34 @@ const styles = StyleSheet.create({
   containerFull: {
     flex: 1,
     padding: spacing.md,
+  },
+  // Pantalla completa de TV: fondo negro, sin padding (el video
+  // llega hasta los bordes) y el marco sin borde ni radio.
+  tvFullContainer: {
+    flex: 1,
+    backgroundColor: colors.black,
+    padding: 0,
+  },
+  tvFullHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  tvFullWarning: {
+    paddingHorizontal: 16,
+  },
+  tvFullFrame: {
+    marginTop: 8,
+    borderWidth: 0,
+    borderRadius: 0,
+  },
+  tvFullBottom: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  tvFullServiceLine: {
+    color: colors.muted,
+    fontSize: 13,
+    marginTop: 8,
   },
   header: {
     flexDirection: 'row',

@@ -16,7 +16,7 @@ interface Props {
   showRank?: boolean;
 }
 
-export const TitleRow = ({
+export const TitleRow = React.memo(({
   title,
   subtitle,
   items,
@@ -40,6 +40,12 @@ export const TitleRow = ({
         data={items}
         horizontal
         showsHorizontalScrollIndicator={false}
+        // Virtualización afinada para el Mirati: sin esto cada fila
+        // montaba sus 20 tarjetas con imagen a la vez.
+        removeClippedSubviews
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        initialNumToRender={5}
         // La primera tarjeta empezaba pegada al borde izquierdo (x=0)
         // mientras el título de la fila lleva padding: en TV se veía
         // cortada. Mismo padding que el encabezado.
@@ -51,7 +57,9 @@ export const TitleRow = ({
       />
     </View>
   );
-};
+});
+
+TitleRow.displayName = 'TitleRow';
 
 const styles = StyleSheet.create({
   section: {

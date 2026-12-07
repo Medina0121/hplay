@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { TitleItem } from '../types';
@@ -22,6 +23,7 @@ type SearchStatus = 'idle' | 'loading' | 'ok' | 'error';
 
 export const SearchScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
+  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<SearchStatus>('idle');
   const [items, setItems] = useState<TitleItem[]>([]);
@@ -120,8 +122,12 @@ export const SearchScreen = (): React.JSX.Element => {
 
   const heading = query.trim() ? 'Resultados para “' + query.trim() + '”' : 'Buscar';
 
+  // El buscador respeta el área segura: antes quedaba pegado al
+  // techo (notch/status bar) porque el contenedor no sumaba el
+  // inset superior. La barra queda fija arriba; los resultados
+  // hacen scroll debajo de ella.
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top + spacing.lg }]}>
       <View style={styles.searchRow}>
         <TextInput
           style={styles.input}
@@ -166,9 +172,13 @@ export const SearchScreen = (): React.JSX.Element => {
         </Text>
       ) : null}
       {status === 'ok' && items.length > 0 ? (
+        // La cuadrícula con scroll propio: antes su FlatList tenía
+        // scrollEnabled=false dentro de un View sin scroll, así que
+        // los resultados de abajo no se podían alcanzar con el dedo.
         <TitleGrid
           items={items}
           onSelect={goToDetail}
+          scrollable
         />
       ) : null}
       {status === 'idle' ? (

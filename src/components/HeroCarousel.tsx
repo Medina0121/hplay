@@ -1,24 +1,34 @@
 // Carrusel infinito del hero: las 5 tendencias con backdrop.
-// Avanza solo cada 6 s y vuelve del último al primero sin salto.
-// El usuario lo mueve con flechas y puntos; en el celular, con el
-// dedo (FlatList con paging). Se pausa al interactuar y 3 s después
-// vuelve a avanzar solo. Port de Hero.jsx del web app.
+// Avanza solo cada 6 s en celular y vuelve del último al primero
+// sin salto. El usuario lo mueve con flechas y puntos; en el
+// celular, con el dedo (FlatList con paging). Se pausa al
+// interactuar y 3 s después vuelve a avanzar solo. Port de Hero.jsx
+// del web app.
+//
+// TV (7 dic 2026): el héroe quedaba negro — los backdrops se
+// pedían en tamaño "original" (varios MB) y el Mirati no terminaba
+// de decodificarlos, y si la imagen fallaba no había ningún
+// respaldo: la diapositiva quedaba vacía. Ahora el backdrop es
+// w780, cada diapositiva tiene fallback (degradado + póster) si la
+// imagen falla, y en TV NO hay avance automático: el temporizador
+// re-renderizaba y recargaba imágenes cada 6 s en un TV box de
+// 1 GB de RAM; en TV el carrusel se mueve con flechas y puntos.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Dimensions,
   FlatList,
-  ImageBackground,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { TitleItem } from '../types';
-import { colors, sizes, spacing } from '../theme';
-import { backdropUrl } from '../services/tmdb';
+import { colors, isTV, sizes, spacing } from '../theme';
+import { backdropUrl, posterUrl } from '../services/tmdb';
 
 interface Props {
   items: TitleItem[];
@@ -26,7 +36,94 @@ interface Props {
   onInfo: (item: TitleItem) => void;
 }
 
-export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Element => {
+interface SlideProps {
+  item: TitleItem;
+  width: number;
+  onPlay: (item: TitleItem) => void;
+  onInfo: (item: TitleItem) => void;
+}
+
+// Una diapositiva: título y sinopsis SIEMPRE se pintan, cargue o
+// no la imagen. Si el backdrop falla (o no hay), el fondo es un
+// degradado con el póster: nunca una banda negra vacía.
+const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): React.JSX.Element => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const uri = backdropUrl(item.backdrop);
+  const posterUri = posterUrl(item.poster);
+  const showImage = uri !== '' && !imgFailed;
+  return (
+    <View style={{ width }}>
+      <View style={styles.backdrop}>
+        {showImage ? (
+          <Image
+            source={{ uri }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
+            recyclingKey={uri}
+            onError={() => setImgFailed(true)}
+          />
+        ) : (
+          <>
+            <LinearGradient
+              colors={[colors.redDark, '#1d1d28', colors.bg]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            {posterUri ? (
+              <Image
+                source={{ uri: posterUri }}
+                style={styles.slidePoster}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={0}
+                recyclingKey={posterUri}
+              />
+            ) : null}
+          </>
+        )}
+        <LinearGradient
+          colors={['transparent', 'rgba(11,11,18,0.55)', colors.bg]}
+          locations={[0.35, 0.7, 1]}
+          style={styles.gradient}>
+          <View style={styles.content}>
+            <Text style={styles.kicker}>TENDENCIA DE LA SEMANA</Text>
+            <Text style={styles.title} numberOfLines={2}>
+              {item.title}
+            </Text>
+            <Text style={styles.meta}>
+              {[item.year, item.rating ? '★ ' + item.rating : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+            {item.overview ? (
+              <Text style={styles.overview} numberOfLines={3}>
+                {item.overview}
+              </Text>
+            ) : null}
+            <View style={styles.actions}>
+              <Pressable style={styles.playBtn} onPress={() => onPlay(item)}>
+                <View style={styles.btnContent}>
+                  <Ionicons name="play" size={18} color={colors.white} />
+                  <Text style={styles.playLabel}>Ver ahora</Text>
+                </View>
+              </Pressable>
+              <Pressable style={styles.infoBtn} onPress={() => onInfo(item)}>
+                <Text style={styles.infoLabel}>Más información</Text>
+              </Pressable>
+            </View>
+          </View>
+        </LinearGradient>
+      </View>
+    </View>
+  );
+});
+
+HeroSlide.displayName = 'HeroSlide';
+
+export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React.JSX.Element => {
   const slides = (items || []).filter((it) => it && it.backdrop).slice(0, 5);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -59,9 +156,10 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
     }
   }, [count, index]);
 
-  // Avance automático: solo con más de una diapositiva y sin pausa.
+  // Avance automático: solo en celular, con más de una diapositiva
+  // y sin pausa. En TV está apagado (ver encabezado).
   useEffect(() => {
-    if (count <= 1 || paused) {
+    if (isTV || count <= 1 || paused) {
       return undefined;
     }
     const timer = setInterval(goNext, 6000);
@@ -85,6 +183,13 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
     }
     resumeTimerRef.current = setTimeout(() => setPaused(false), 3000);
   };
+
+  const renderSlide = useCallback(
+    ({ item }: { item: TitleItem }): React.JSX.Element => (
+      <HeroSlide item={item} width={width} onPlay={onPlay} onInfo={onInfo} />
+    ),
+    [width, onPlay, onInfo],
+  );
 
   if (count === 0) {
     return (
@@ -117,6 +222,10 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         keyExtractor={(it) => it.type + '-' + it.id}
+        renderItem={renderSlide}
+        getItemLayout={(_data, i) => ({ length: width, offset: width * i, index: i })}
+        initialNumToRender={1}
+        windowSize={3}
         onMomentumScrollEnd={(e) => {
           const i = Math.round(e.nativeEvent.contentOffset.x / width);
           if (i !== index) {
@@ -124,47 +233,6 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
           }
         }}
         onScrollBeginDrag={pauseForTouch}
-        renderItem={({ item }) => {
-          const uri = backdropUrl(item.backdrop);
-          return (
-            <View style={{ width }}>
-              <ImageBackground source={{ uri }} style={styles.backdrop} resizeMode="cover">
-                <LinearGradient
-                  colors={['transparent', 'rgba(11,11,18,0.55)', colors.bg]}
-                  locations={[0.35, 0.7, 1]}
-                  style={styles.gradient}>
-                  <View style={styles.content}>
-                    <Text style={styles.kicker}>TENDENCIA DE LA SEMANA</Text>
-                    <Text style={styles.title} numberOfLines={2}>
-                      {item.title}
-                    </Text>
-                    <Text style={styles.meta}>
-                      {[item.year, item.rating ? '★ ' + item.rating : null]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
-                    {item.overview ? (
-                      <Text style={styles.overview} numberOfLines={3}>
-                        {item.overview}
-                      </Text>
-                    ) : null}
-                    <View style={styles.actions}>
-                      <Pressable style={styles.playBtn} onPress={() => onPlay(item)}>
-                        <View style={styles.btnContent}>
-                          <Ionicons name="play" size={18} color={colors.white} />
-                          <Text style={styles.playLabel}>Ver ahora</Text>
-                        </View>
-                      </Pressable>
-                      <Pressable style={styles.infoBtn} onPress={() => onInfo(item)}>
-                        <Text style={styles.infoLabel}>Más información</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                </LinearGradient>
-              </ImageBackground>
-            </View>
-          );
-        }}
       />
       {count > 1 ? (
         <View style={styles.controls}>
@@ -192,7 +260,9 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
       ) : null}
     </View>
   );
-};
+});
+
+HeroCarousel.displayName = 'HeroCarousel';
 
 const styles = StyleSheet.create({
   hero: {
@@ -200,6 +270,16 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
+  },
+  // Póster del respaldo cuando el backdrop no carga: a la derecha,
+  // detrás del degradado del contenido (transparente arriba).
+  slidePoster: {
+    position: 'absolute',
+    right: 32,
+    top: 24,
+    width: 120,
+    aspectRatio: 2 / 3,
+    borderRadius: 10,
   },
   gradient: {
     flex: 1,

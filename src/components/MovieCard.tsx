@@ -6,7 +6,8 @@
 // control remoto pinta el borde con el degradado (vía onFocus/onBlur).
 
 import React, { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { TitleItem } from '../types';
 import { colors, gradientColors, sizes } from '../theme';
@@ -23,7 +24,11 @@ interface Props {
   width?: number;
 }
 
-export const MovieCard = ({ item, onSelect, rank, width }: Props): React.JSX.Element => {
+// React.memo: las filas re-renderizan al cambiar el catálogo; la
+// tarjeta solo cambia si cambia su título o su ancho. La imagen es
+// expo-image (caché en disco + downsampling) en vez de Image: en el
+// Mirati con 1 GB de RAM, decenas de pósters con Image se trababan.
+export const MovieCard = React.memo(({ item, onSelect, rank, width }: Props): React.JSX.Element => {
   const [focused, setFocused] = useState(false);
   const uri = posterUrl(item.poster);
   return (
@@ -39,7 +44,14 @@ export const MovieCard = ({ item, onSelect, rank, width }: Props): React.JSX.Ele
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}>
         {uri ? (
-          <Image source={{ uri }} style={styles.poster} resizeMode="cover" />
+          <Image
+            source={{ uri }}
+            style={styles.poster}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
+            recyclingKey={uri}
+          />
         ) : (
           <View style={[styles.poster, styles.noPoster]}>
             <Text style={styles.noPosterText} numberOfLines={3}>
@@ -65,7 +77,9 @@ export const MovieCard = ({ item, onSelect, rank, width }: Props): React.JSX.Ele
       </Pressable>
     </View>
   );
-};
+});
+
+MovieCard.displayName = 'MovieCard';
 
 const styles = StyleSheet.create({
   wrap: {
