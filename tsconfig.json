@@ -1,1 +1,1 @@
-{"compilerOptions":{"strict":true},"extends":"expo/tsconfig.base"}
+{"compilerOptions":{"strict":true,"types":["node"]},"extends":"expo/tsconfig.base"}

@@ -7,11 +7,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { TitleItem } from '../types';
 import { colors, spacing } from '../theme';
-import { useApp } from '../state/AppProvider';
 import { TitleGrid } from '../components/TitleGrid';
 import { ErrorBox } from '../components/ErrorBox';
 import { FALLBACK_TITLES, hasKey, normalizeItem, searchTmdb } from '../services/tmdb';
@@ -22,7 +22,6 @@ type SearchStatus = 'idle' | 'loading' | 'ok' | 'error';
 
 export const SearchScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
-  const { toggleFav, inMyList } = useApp();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<SearchStatus>('idle');
   const [items, setItems] = useState<TitleItem[]>([]);
@@ -136,7 +135,7 @@ export const SearchScreen = (): React.JSX.Element => {
           onSubmitEditing={() => runSearch(query)}
         />
         <Pressable style={styles.searchBtn} onPress={() => runSearch(query)} accessibilityLabel="Buscar">
-          <Text style={styles.searchBtnText}>🔍</Text>
+          <Ionicons name="search" size={20} color={colors.text} />
         </Pressable>
         {query ? (
           <Pressable style={styles.clearBtn} onPress={() => setQuery('')}>
@@ -170,8 +169,6 @@ export const SearchScreen = (): React.JSX.Element => {
         <TitleGrid
           items={items}
           onSelect={goToDetail}
-          isFav={inMyList}
-          onToggleFav={toggleFav}
         />
       ) : null}
       {status === 'idle' ? (
@@ -215,9 +212,6 @@ const styles = StyleSheet.create({
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  searchBtnText: {
-    fontSize: 18,
   },
   clearBtn: {
     minHeight: 48,

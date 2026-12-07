@@ -1,7 +1,9 @@
-// Tarjeta de título: póster 2:3 con tamaño fijo (o el ancho que le
-// pase la cuadrícula que mide su contenedor), título a 2 líneas,
-// rating y botón de Mi Lista. En TV, el foco del control remoto
-// pinta el borde con el degradado (vía onFocus/onBlur).
+// Tarjeta de título: solo el póster 2:3 con tamaño fijo (o el ancho
+// que le pase la cuadrícula que mide su contenedor). Sin texto
+// debajo: el título ya se lee en el propio póster, y el año y el
+// corazón estorbaban y llenaban la fila. El corazón de Mi Lista vive
+// en la ficha del título, no en la tarjeta. En TV, el foco del
+// control remoto pinta el borde con el degradado (vía onFocus/onBlur).
 
 import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -13,8 +15,6 @@ import { posterUrl } from '../services/tmdb';
 interface Props {
   item: TitleItem;
   onSelect: (item: TitleItem) => void;
-  isFav: boolean;
-  onToggleFav: (item: TitleItem) => void;
   rank?: number;
   // Ancho medido por el contenedor (TitleGrid). Sin él, la tarjeta
   // usa el fijo de sizes.cardWidth con su marginRight de 10 (filas
@@ -23,14 +23,7 @@ interface Props {
   width?: number;
 }
 
-export const MovieCard = ({
-  item,
-  onSelect,
-  isFav,
-  onToggleFav,
-  rank,
-  width,
-}: Props): React.JSX.Element => {
+export const MovieCard = ({ item, onSelect, rank, width }: Props): React.JSX.Element => {
   const [focused, setFocused] = useState(false);
   const uri = posterUrl(item.poster);
   return (
@@ -70,24 +63,6 @@ export const MovieCard = ({
           </Text>
         ) : null}
       </Pressable>
-      <View style={styles.info}>
-        <Text style={styles.title} numberOfLines={2}>
-          {item.title}
-        </Text>
-        <View style={styles.metaRow}>
-          <Text style={styles.meta} numberOfLines={1}>
-            {item.year}
-            {item.type === 'tv' ? ' · Serie' : ''}
-          </Text>
-          <Pressable
-            style={styles.favBtn}
-            onPress={() => onToggleFav(item)}
-            hitSlop={8}
-            accessibilityLabel={isFav ? 'Quitar de Mi Lista' : 'Agregar a Mi Lista'}>
-            <Text style={[styles.favText, isFav && styles.favActive]}>{isFav ? '♥' : '♡'}</Text>
-          </Pressable>
-        </View>
-      </View>
     </View>
   );
 };
@@ -165,39 +140,6 @@ const styles = StyleSheet.create({
     textShadowColor: colors.red,
     textShadowOffset: { width: 2, height: 2 },
     textShadowRadius: 0,
-  },
-  info: {
-    paddingTop: 6,
-  },
-  title: {
-    color: colors.text,
-    fontSize: sizes.bodyFont,
-    fontWeight: '700',
-    minHeight: sizes.bodyFont * 2 * 1.25,
-    lineHeight: sizes.bodyFont * 1.25,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  meta: {
-    color: colors.muted,
-    fontSize: sizes.smallFont,
-    flex: 1,
-  },
-  favBtn: {
-    minWidth: sizes.touchMin,
-    minHeight: sizes.touchMin,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  favText: {
-    color: colors.muted,
-    fontSize: 20,
-  },
-  favActive: {
-    color: colors.pink,
   },
   gradBtn: {
     borderRadius: 10,

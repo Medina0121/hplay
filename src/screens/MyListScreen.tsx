@@ -14,7 +14,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 export const MyListScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
-  const { myList, toggleFav, inMyList } = useApp();
+  const { myList } = useApp();
 
   const items: TitleItem[] = myList.map((entry) => ({
     id: entry.id,
@@ -38,15 +38,13 @@ export const MyListScreen = (): React.JSX.Element => {
     <ScrollView style={styles.container}>
       <Text style={styles.title}>Mi Lista</Text>
       <Text style={styles.subtitle}>
-        Tus favoritos, guardados en este dispositivo. Toca el corazón en cualquier tarjeta para
+        Tus favoritos, guardados en este dispositivo. Abre la ficha de un título y toca Mi lista para
         agregar o quitar.
       </Text>
       <TitleGrid
         items={items}
         onSelect={goToDetail}
-        isFav={inMyList}
-        onToggleFav={toggleFav}
-        emptyText="Tu lista está vacía. Agrega títulos con el botón ♡ Mi lista de cualquier tarjeta."
+        emptyText="Tu lista está vacía. Abre la ficha de un título y toca Mi lista para agregar."
       />
       <View style={{ height: 24 }} />
     </ScrollView>

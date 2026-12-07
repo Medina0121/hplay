@@ -1,6 +1,8 @@
 // Pantalla de Ajustes: llave de TMDB (v3 o token v4), servicio e
 // idioma predeterminados, borrar historial y datos de la app.
-// La llave se guarda en SecureStore y NUNCA en un archivo.
+// La llave se guarda en SecureStore y NUNCA en un archivo. Si la
+// build trae una llave incluida (variable de entorno), se usa esa
+// cuando no hay una manual; la manual siempre manda.
 
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -9,6 +11,8 @@ import { useApp } from '../state/AppProvider';
 import { OptionRow } from '../components/WatchControls';
 import { LANGS, SERVICES } from '../services/players';
 import { getStoredKey } from '../services/storage';
+import { hasEnvKey } from '../services/tmdb';
+import { requestUpdateCheck } from '../services/updates';
 
 export const SettingsScreen = (): React.JSX.Element => {
   const { keyReady, settings, saveKey, deleteKey, updateSettings, clearHistory, notice, setNotice } =
@@ -16,8 +20,11 @@ export const SettingsScreen = (): React.JSX.Element => {
   const [keyInput, setKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
 
-  // Muestra si hay llave guardada, sin revelar su valor.
+  // Muestra si hay llave guardada, sin revelar su valor. La
+  // incluida no cambia en toda la sesión: se lee una vez al crear
+  // el estado, no en un efecto.
   const [hasStoredKey, setHasStoredKey] = useState(false);
+  const [hasBuiltInKey] = useState(hasEnvKey());
   useEffect(() => {
     getStoredKey().then((k) => setHasStoredKey(Boolean(k)));
   }, [keyReady]);
@@ -41,8 +48,10 @@ export const SettingsScreen = (): React.JSX.Element => {
       <Text style={styles.sectionTitle}>Llave de TMDB</Text>
       <Text style={styles.text}>
         {hasStoredKey
-          ? 'Hay una llave guardada en este dispositivo.'
-          : 'Sin llave, la app muestra un catálogo pequeño de ejemplo.'}{' '}
+          ? 'Hay una llave manual guardada en este dispositivo: es la que se usa.'
+          : hasBuiltInKey
+            ? 'Esta versión trae una llave incluida. Puedes poner una manual si prefieres usar otra.'
+            : 'Sin llave, la app muestra un catálogo pequeño de ejemplo.'}{' '}
         Acepta v3 (api_key) o v4 (token Bearer, empieza por eyJ). Consíguela en themoviedb.org →
         Ajustes → API.
       </Text>
@@ -65,11 +74,25 @@ export const SettingsScreen = (): React.JSX.Element => {
         </Pressable>
         {hasStoredKey ? (
           <Pressable style={styles.ghostBtn} onPress={remove}>
-            <Text style={styles.ghostLabel}>Borrar llave</Text>
+            <Text style={styles.ghostLabel}>Borrar llave manual</Text>
           </Pressable>
         ) : null}
       </View>
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+
+      <Text style={styles.sectionTitle}>Actualizaciones</Text>
+      <Text style={styles.text}>
+        La app avisa sola cuando hay una versión nueva. También puedes buscarla ahora: se descarga
+        e instala sin salir de la app.
+      </Text>
+      <Pressable
+        style={styles.ghostBtn}
+        onPress={() => {
+          setNotice('');
+          requestUpdateCheck();
+        }}>
+        <Text style={styles.ghostLabel}>Buscar actualizaciones</Text>
+      </Pressable>
 
       <Text style={styles.sectionTitle}>Reproductor predeterminado</Text>
       <OptionRow

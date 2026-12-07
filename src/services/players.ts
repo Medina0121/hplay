@@ -33,7 +33,7 @@ export const SERVICES: ServiceInfo[] = [
     shortLabel: 'UnLimPlay',
     note: 'Respaldo · Puede congelarse al tocarlo en algunos dispositivos',
     warning:
-      'UnLimPlay se ha congelado al tocarlo en algunos dispositivos (pantalla negra). Si te pasa, cierra con "✕ Cerrar video" y cambia a MovieMaster.',
+      'UnLimPlay se ha congelado al tocarlo en algunos dispositivos (pantalla negra). Si te pasa, cierra con el botón Cerrar video y cambia a MovieMaster.',
   },
 ];
 

@@ -11,8 +11,6 @@ interface Props {
   title?: string;
   items: TitleItem[];
   onSelect: (item: TitleItem) => void;
-  isFav: (id: number, type: string) => boolean;
-  onToggleFav: (item: TitleItem) => void;
   onLoadMore?: () => void;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -26,8 +24,6 @@ export const TitleGrid = ({
   title,
   items,
   onSelect,
-  isFav,
-  onToggleFav,
   onLoadMore,
   hasMore,
   loadingMore,
@@ -62,13 +58,7 @@ export const TitleGrid = ({
           keyExtractor={(it) => it.type + '-' + it.id}
           columnWrapperStyle={styles.row}
           renderItem={({ item }) => (
-            <MovieCard
-              item={item}
-              onSelect={onSelect}
-              isFav={isFav(item.id, item.type)}
-              onToggleFav={onToggleFav}
-              width={cardWidth}
-            />
+            <MovieCard item={item} onSelect={onSelect} width={cardWidth} />
           )}
           ListFooterComponent={
             hasMore ? (

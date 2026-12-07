@@ -15,6 +15,7 @@ export const KEY_STORE_KEY = 'hplay_tmdb_key';
 export const HISTORY_STORE_KEY = 'hplay_history';
 export const MY_LIST_STORE_KEY = 'hplay_mylist';
 export const SETTINGS_STORE_KEY = 'hplay_settings';
+export const UNLOCK_STORE_KEY = 'hplay_unlocked';
 
 export const getStoredKey = async (): Promise<string> => {
   try {
@@ -82,5 +83,28 @@ export const removeStored = async (name: string): Promise<void> => {
     await AsyncStorage.removeItem(name);
   } catch {
     // Nada que borrar.
+  }
+};
+
+// Código de acceso: solo una marca de "ya entró" (el código en sí
+// nunca se guarda; se compara con la variable de entorno en cada
+// arranque). Va en AsyncStorage, no en SecureStore: no es un secreto.
+export const getUnlocked = async (): Promise<boolean> => {
+  try {
+    return (await AsyncStorage.getItem(UNLOCK_STORE_KEY)) === '1';
+  } catch {
+    return false;
+  }
+};
+
+export const setUnlocked = async (value: boolean): Promise<void> => {
+  try {
+    if (value) {
+      await AsyncStorage.setItem(UNLOCK_STORE_KEY, '1');
+    } else {
+      await AsyncStorage.removeItem(UNLOCK_STORE_KEY);
+    }
+  } catch {
+    // Sin almacenamiento: el código se pedirá de nuevo al arrancar.
   }
 };

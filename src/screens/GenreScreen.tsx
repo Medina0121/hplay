@@ -7,7 +7,6 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { TitleItem } from '../types';
 import { colors, spacing } from '../theme';
-import { useApp } from '../state/AppProvider';
 import { TitleGrid } from '../components/TitleGrid';
 import { getByGenrePage } from '../services/tmdb';
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -17,7 +16,6 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 export const GenreScreen = ({ route }: Props): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
-  const { toggleFav, inMyList } = useApp();
   const { id, tipo, name } = route.params;
   const [items, setItems] = useState<TitleItem[]>([]);
   const [page, setPage] = useState(0);
@@ -77,8 +75,6 @@ export const GenreScreen = ({ route }: Props): React.JSX.Element => {
       <TitleGrid
         items={items}
         onSelect={goToDetail}
-        isFav={inMyList}
-        onToggleFav={toggleFav}
         onLoadMore={loadMore}
         hasMore={page < totalPages}
         loadingMore={loadingMore}

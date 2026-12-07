@@ -15,6 +15,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -24,7 +25,14 @@ import { useApp } from '../state/AppProvider';
 import { EpisodePicker, WatchControls } from '../components/WatchControls';
 import { PlayerView } from '../components/PlayerView';
 import { TitleGrid } from '../components/TitleGrid';
-import { backdropUrl, getDetails, getRelated, getSeasonEpisodes, posterUrl } from '../services/tmdb';
+import {
+  FALLBACK_TITLES,
+  backdropUrl,
+  getDetails,
+  getRelated,
+  getSeasonEpisodes,
+  posterUrl,
+} from '../services/tmdb';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Detail'>;
@@ -78,10 +86,18 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
       }
       setLoading(false);
       setRelatedLoading(true);
+      // Relacionados: de TMDB si hay; si no devuelve nada (sin llave
+      // o sin recomendaciones), respaldo con títulos del mismo tipo
+      // del catálogo local, sin repetir el actual. El "No hay
+      // relacionados" solo sale si de verdad no hay ninguno.
+      const fallbackRelated = FALLBACK_TITLES.filter(
+        (t) => t.type === type && t.id !== id,
+      ).slice(0, 12);
       try {
-        setRelated(await getRelated(type, id));
+        const rel = await getRelated(type, id);
+        setRelated(rel.length > 0 ? rel : fallbackRelated);
       } catch {
-        setRelated([]);
+        setRelated(fallbackRelated);
       }
       setRelatedLoading(false);
     };
@@ -167,7 +183,34 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
             style={styles.backdropFade}
           />
         </ImageBackground>
-      ) : null}
+      ) : (
+        // Sin backdrop (catálogo de ejemplo o ficha sin imagen) la
+        // pantalla quedaba negra. Degradado + póster grande en vez
+        // de vacío: misma altura que el backdrop para que el cálculo
+        // de scroll al reproductor no cambie.
+        <View style={styles.backdropPlaceholder}>
+          <LinearGradient
+            colors={[colors.redDark, '#1d1d28', colors.bg]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.placeholderInner}>
+            {detail && posterUrl(detail.poster) ? (
+              <Image
+                source={{ uri: posterUrl(detail.poster) }}
+                style={styles.placeholderPoster}
+                resizeMode="cover"
+              />
+            ) : null}
+          </View>
+          <LinearGradient
+            colors={['rgba(11,11,18,0.25)', 'rgba(11,11,18,0.75)', colors.bg]}
+            locations={[0, 0.55, 1]}
+            style={styles.backdropFadeOverlay}
+          />
+        </View>
+      )}
 
       <View style={styles.body}>
         {loading && !detail ? (
@@ -247,17 +290,34 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
 
             <View style={styles.actions}>
               <Pressable style={styles.playBtn} onPress={play}>
-                <Text style={styles.playLabel}>▶ Reproducir</Text>
+                <View style={styles.btnContent}>
+                  <Ionicons name="play" size={18} color={colors.white} />
+                  <Text style={styles.playLabel}>Reproducir</Text>
+                </View>
               </Pressable>
               <Pressable
                 style={[styles.ghostBtn, inMyList(detail.id, detail.type) && styles.favActive]}
                 onPress={() => toggleFav(detail)}>
-                <Text style={styles.ghostLabel}>
-                  {inMyList(detail.id, detail.type) ? '♥ En mi lista' : '♡ Mi lista'}
-                </Text>
+                <View style={styles.btnContent}>
+                  <Ionicons
+                    name={inMyList(detail.id, detail.type) ? 'heart' : 'heart-outline'}
+                    size={18}
+                    color={inMyList(detail.id, detail.type) ? colors.pink : colors.text}
+                  />
+                  <Text style={styles.ghostLabel}>
+                    {inMyList(detail.id, detail.type) ? 'En mi lista' : 'Mi lista'}
+                  </Text>
+                </View>
               </Pressable>
               <Pressable style={styles.ghostBtn} onPress={shareTitle}>
-                <Text style={styles.ghostLabel}>{shared ? '✓ Compartido' : '🔗 Compartir'}</Text>
+                <View style={styles.btnContent}>
+                  <Ionicons
+                    name={shared ? 'checkmark' : 'share-social'}
+                    size={18}
+                    color={colors.text}
+                  />
+                  <Text style={styles.ghostLabel}>{shared ? 'Compartido' : 'Compartir'}</Text>
+                </View>
               </Pressable>
             </View>
 
@@ -271,10 +331,10 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                 onLayout={(e) => {
                   if (scrollToPlayerRef.current) {
                     scrollToPlayerRef.current = false;
-                    // layout.y es relativo al body; el body empieza en
-                    // el contenido en 260 (backdrop) - 60 (marginTop)
-                    // = 200 cuando hay backdrop, y en 0 cuando no.
-                    const bodyTop = detail.backdrop ? 200 : 0;
+                    // layout.y es relativo al body; el body empieza
+                    // en el contenido en 260 (backdrop o placeholder)
+                    // - 60 (marginTop) = 200 siempre.
+                    const bodyTop = 200;
                     scrollRef.current?.scrollTo({
                       y: Math.max(0, bodyTop + e.nativeEvent.layout.y - 8),
                       animated: true,
@@ -302,8 +362,6 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
           <TitleGrid
             items={related}
             onSelect={goToDetail}
-            isFav={inMyList}
-            onToggleFav={toggleFav}
             emptyText="No hay relacionados para este título."
           />
         )}
@@ -324,6 +382,28 @@ const styles = StyleSheet.create({
   },
   backdropFade: {
     flex: 1,
+  },
+  backdropPlaceholder: {
+    width: '100%',
+    height: 260,
+    overflow: 'hidden',
+  },
+  placeholderInner: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderPoster: {
+    width: 120,
+    aspectRatio: 2 / 3,
+    borderRadius: 10,
+  },
+  backdropFadeOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   body: {
     paddingHorizontal: spacing.lg,
@@ -417,6 +497,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     minHeight: 52,
     justifyContent: 'center',
+  },
+  btnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   playLabel: {
     color: colors.white,

@@ -17,7 +17,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 export const MoviesScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
-  const { catalog, toggleFav, inMyList } = useApp();
+  const { catalog } = useApp();
   const [genres, setGenres] = useState<Genre[]>([]);
   const [items, setItems] = useState<TitleItem[]>([]);
   const [page, setPage] = useState(0);
@@ -73,16 +73,14 @@ export const MoviesScreen = (): React.JSX.Element => {
       <Text style={styles.title}>Películas</Text>
       <Text style={styles.subtitle}>Lo más popular, lo mejor valorado y los estrenos en cines.</Text>
 
-      <TitleRow title="Populares" items={catalog.popularMovies} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
-      <TitleRow title="Mejor valoradas" items={catalog.topRated} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
-      <TitleRow title="Ahora en cines" items={catalog.nowPlaying} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
+      <TitleRow title="Populares" items={catalog.popularMovies} onSelect={goToDetail} />
+      <TitleRow title="Mejor valoradas" items={catalog.topRated} onSelect={goToDetail} />
+      <TitleRow title="Ahora en cines" items={catalog.nowPlaying} onSelect={goToDetail} />
 
       <TitleGrid
         title="Todas las películas"
         items={items}
         onSelect={goToDetail}
-        isFav={inMyList}
-        onToggleFav={toggleFav}
         onLoadMore={loadMore}
         hasMore={page < totalPages}
         loadingMore={loadingMore}

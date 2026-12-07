@@ -17,7 +17,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 export const SeriesScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
-  const { catalog, toggleFav, inMyList } = useApp();
+  const { catalog } = useApp();
   const [genres, setGenres] = useState<Genre[]>([]);
   const [items, setItems] = useState<TitleItem[]>([]);
   const [page, setPage] = useState(0);
@@ -73,21 +73,17 @@ export const SeriesScreen = (): React.JSX.Element => {
       <Text style={styles.title}>Series</Text>
       <Text style={styles.subtitle}>Series populares y en tendencia, con temporadas y episodios.</Text>
 
-      <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
+      <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} />
       <TitleRow
         title="Tendencias en series"
         items={catalog.trending.filter((t) => t.type === 'tv')}
         onSelect={goToDetail}
-        isFav={inMyList}
-        onToggleFav={toggleFav}
       />
 
       <TitleGrid
         title="Todas las series"
         items={items}
         onSelect={goToDetail}
-        isFav={inMyList}
-        onToggleFav={toggleFav}
         onLoadMore={loadMore}
         hasMore={page < totalPages}
         loadingMore={loadingMore}

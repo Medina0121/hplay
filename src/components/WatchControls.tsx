@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { EpisodeInfo, SeasonInfo } from '../types';
 import { colors, sizes, spacing } from '../theme';
 import { LANGS, SERVICES } from '../services/players';
@@ -62,7 +63,12 @@ export const WatchControls = ({
         selected={service}
         onSelect={onServiceChange}
       />
-      {active.warning ? <Text style={styles.warning}>⚠️ {active.warning}</Text> : null}
+      {active.warning ? (
+        <View style={styles.warningRow}>
+          <Ionicons name="warning" size={16} color="#ffcc00" />
+          <Text style={styles.warning}>{active.warning}</Text>
+        </View>
+      ) : null}
       <OptionRow
         label="Idioma (MovieMaster):"
         options={LANGS.map((l) => ({ value: l.value, label: l.label }))}
@@ -153,10 +159,16 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: '800',
   },
+  warningRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: spacing.sm,
+  },
   warning: {
     color: '#ffcc00',
-    marginTop: spacing.sm,
     lineHeight: 20,
+    flex: 1,
   },
   hint: {
     color: colors.muted,

@@ -1,6 +1,9 @@
 // Servicios de TMDB: toda la comunicación con api.themoviedb.org.
-// La llave NUNCA vive en un archivo: se lee de SecureStore (la
-// pone el usuario en Ajustes) y solo se usa en esta llamada.
+// La llave NUNCA se escribe en el código: viene de SecureStore (la
+// pone el usuario en Ajustes) o, si no hay manual, de la variable de
+// entorno EXPO_PUBLIC_TMDB_API_KEY que se inyecta al compilar (secreto
+// de GitHub Actions, nunca en el repo). La manual manda sobre la
+// incluida: borrar la manual vuelve a la incluida.
 // Port de ver-pelicula/src/services/tmdb.js a TypeScript. La única
 // diferencia real con el web es que la llave es asíncrona.
 
@@ -50,13 +53,20 @@ const tmdbError = (message: string, status: number): TmdbError =>
   new TmdbError(message, status);
 
 // ---- Llave de TMDB (SecureStore, con caché en memoria) ----
+// Orden: 1) llave manual guardada, 2) llave incluida en la build
+// (variable de entorno). Sin ninguna de las dos, no hay catálogo.
 let cachedKey: string | null = null;
+
+const envKey = (): string => (process.env.EXPO_PUBLIC_TMDB_API_KEY || '').trim();
+
+export const hasEnvKey = (): boolean => envKey() !== '';
 
 export const getKey = async (): Promise<string> => {
   if (cachedKey !== null) {
     return cachedKey;
   }
-  cachedKey = await getStoredKey();
+  const stored = await getStoredKey();
+  cachedKey = stored || envKey();
   return cachedKey;
 };
 
@@ -66,7 +76,8 @@ export const isV4Token = (key: string): boolean => key.startsWith('eyJ');
 
 export const saveKey = async (key: string): Promise<string> => {
   const clean = await saveStoredKey(key);
-  cachedKey = clean;
+  // Al borrar la manual, la caché vuelve a la incluida (si la hay).
+  cachedKey = clean || envKey();
   return clean;
 };
 

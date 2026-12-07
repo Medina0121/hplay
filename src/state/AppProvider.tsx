@@ -207,11 +207,16 @@ export const AppProvider = ({ children }: { children: ReactNode }): React.JSX.El
   const saveKey = useCallback(
     async (key: string): Promise<void> => {
       const clean = await saveTmdbKey(key);
-      setKeyReady(Boolean(clean));
+      // La llave puede venir de la build (incluida): al borrar la
+      // manual, keyReady sigue en true si hay incluida.
+      const ready = await hasKey();
+      setKeyReady(ready);
       setNotice(
         clean
           ? 'Llave guardada. Cargando catálogo…'
-          : 'Llave borrada. Se muestra el catálogo de ejemplo.',
+          : ready
+            ? 'Llave manual borrada. Se usa la llave incluida en la app.'
+            : 'Llave borrada. Se muestra el catálogo de ejemplo.',
       );
       await loadCatalog();
     },

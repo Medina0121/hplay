@@ -61,13 +61,14 @@
 // QUÉ NO CUBRE (honesto): el WebView no tiene sandbox, así que un
 // script del embed dentro de su propio host no se puede distinguir
 // de la navegación legítima del reproductor; el filtro es por host,
-// no por ruta. El botón nativo "✕ Cerrar video" y el cambio de
+// no por ruta. El botón nativo "Cerrar video" y el cambio de
 // servicio son las salidas de emergencia, igual que en el web.
 // La reproducción real en el celular/TV NO está verificada aquí.
 // =====================================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import type { WebViewProps } from 'react-native-webview';
 import type { TitleItem } from '../types';
@@ -254,7 +255,10 @@ export const PlayerView = ({
           {title}
         </Text>
         <Pressable style={styles.closeBtn} onPress={closePlayer}>
-          <Text style={styles.closeLabel}>✕ Cerrar video</Text>
+          <View style={styles.btnContent}>
+            <Ionicons name="close" size={18} color={colors.white} />
+            <Text style={styles.closeLabel}>Cerrar video</Text>
+          </View>
         </Pressable>
       </View>
 
@@ -266,7 +270,10 @@ export const PlayerView = ({
           onSelect={(v) => setService(String(v))}
         />
         {activeService.warning ? (
-          <Text style={styles.warning}>⚠️ {activeService.warning}</Text>
+          <View style={styles.warningRow}>
+            <Ionicons name="warning" size={16} color="#ffcc00" />
+            <Text style={styles.warning}>{activeService.warning}</Text>
+          </View>
         ) : null}
         <OptionRow
           label="Idioma (MovieMaster):"
@@ -316,13 +323,19 @@ export const PlayerView = ({
 
       <View style={styles.controls}>
         <Pressable style={styles.ghostBtn} onPress={() => webRef.current?.reload()}>
-          <Text style={styles.ghostLabel}>↻ Recargar</Text>
+          <View style={styles.btnContent}>
+            <Ionicons name="refresh" size={18} color={colors.text} />
+            <Text style={styles.ghostLabel}>Recargar</Text>
+          </View>
         </Pressable>
         <Pressable style={styles.ghostBtn} onPress={() => setService(otherService.id)}>
           <Text style={styles.ghostLabel}>Cambiar a {otherService.shortLabel}</Text>
         </Pressable>
         <Pressable style={styles.ghostBtn} onPress={closePlayer}>
-          <Text style={styles.ghostLabel}>✕ Cerrar</Text>
+          <View style={styles.btnContent}>
+            <Ionicons name="close" size={18} color={colors.text} />
+            <Text style={styles.ghostLabel}>Cerrar</Text>
+          </View>
         </Pressable>
       </View>
 
@@ -362,6 +375,11 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: 'center',
   },
+  btnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   closeLabel: {
     color: colors.white,
     fontWeight: '800',
@@ -369,10 +387,16 @@ const styles = StyleSheet.create({
   pickers: {
     marginTop: 8,
   },
+  warningRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 8,
+  },
   warning: {
     color: '#ffcc00',
-    marginTop: 8,
     lineHeight: 20,
+    flex: 1,
   },
   frameWrap: {
     marginTop: 12,

@@ -3,6 +3,7 @@
 
 import React, { useCallback } from 'react';
 import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { HistoryEntry, TitleItem } from '../types';
@@ -28,8 +29,6 @@ export const HomeScreen = (): React.JSX.Element => {
     catalogError,
     notice,
     loadCatalog,
-    toggleFav,
-    inMyList,
   } = useApp();
 
   const goToDetail = useCallback(
@@ -155,19 +154,15 @@ export const HomeScreen = (): React.JSX.Element => {
             subtitle="Las 10 películas más vistas de la semana en TMDB."
             items={catalog.top10}
             onSelect={goToDetail}
-            isFav={inMyList}
-            onToggleFav={toggleFav}
             showRank
           />
-          <TitleRow title="Tendencias" items={catalog.trending} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
+          <TitleRow title="Tendencias" items={catalog.trending} onSelect={goToDetail} />
           {catalog.becauseRow ? (
             <TitleRow
               title={catalog.becauseRow.title}
               subtitle="Te gustó ese título: estos se le parecen y te pueden gustar."
               items={catalog.becauseRow.items}
               onSelect={goToDetail}
-              isFav={inMyList}
-              onToggleFav={toggleFav}
             />
           ) : history.length === 0 ? (
             <Text style={styles.hint}>
@@ -179,8 +174,6 @@ export const HomeScreen = (): React.JSX.Element => {
             subtitle="Para ver juntos: familia y animación, ordenadas por popularidad."
             items={catalog.familyRow}
             onSelect={goToDetail}
-            isFav={inMyList}
-            onToggleFav={toggleFav}
             emptyText="Aún no cargan las de familia."
           />
           <TitleRow
@@ -188,8 +181,6 @@ export const HomeScreen = (): React.JSX.Element => {
             subtitle="Persecuciones, peleas y explosiones: lo más popular de acción."
             items={catalog.actionRow}
             onSelect={goToDetail}
-            isFav={inMyList}
-            onToggleFav={toggleFav}
             emptyText="Aún no cargan las de acción."
           />
           <TitleRow
@@ -197,16 +188,17 @@ export const HomeScreen = (): React.JSX.Element => {
             subtitle="Para pasar el rato: las comedias más populares del momento."
             items={catalog.comedyRow}
             onSelect={goToDetail}
-            isFav={inMyList}
-            onToggleFav={toggleFav}
             emptyText="Aún no cargan las comedias."
           />
-          <TitleRow title="Películas populares" items={catalog.popularMovies} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
-          <TitleRow title="Mejor valoradas" items={catalog.topRated} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
-          <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} isFav={inMyList} onToggleFav={toggleFav} />
+          <TitleRow title="Películas populares" items={catalog.popularMovies} onSelect={goToDetail} />
+          <TitleRow title="Mejor valoradas" items={catalog.topRated} onSelect={goToDetail} />
+          <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} />
 
           <Pressable style={styles.settingsRow} onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsLabel}>⚙️ Ajustes y llave de TMDB</Text>
+            <View style={styles.settingsRowContent}>
+              <Ionicons name="settings" size={20} color={colors.text} />
+              <Text style={styles.settingsLabel}>Ajustes y llave de TMDB</Text>
+            </View>
           </Pressable>
           <Text style={styles.footer}>
             H!Play — proyecto personal. Catálogo e imágenes de TMDB. Reproductores: MovieMaster y
@@ -344,6 +336,11 @@ const styles = StyleSheet.create({
     minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  settingsRowContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   settingsLabel: {
     color: colors.text,

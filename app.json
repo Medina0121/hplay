@@ -5,7 +5,8 @@
         "backgroundColor": "#0b0b12",
         "foregroundImage": "./assets/images/icon-760x760.png"
       },
-      "package": "com.medina0121.hplay"
+      "package": "com.medina0121.hplay",
+      "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"]
     },
     "icon": "./assets/images/icon-760x760.png",
     "name": "H!Play",
@@ -41,6 +42,6 @@
     "scheme": "hplay",
     "slug": "hplay",
     "userInterfaceStyle": "dark",
-    "version": "1.0.0"
+    "version": "1.1.0"
   }
 }

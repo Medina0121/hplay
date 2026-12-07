@@ -12,8 +12,6 @@ interface Props {
   subtitle?: string;
   items: TitleItem[];
   onSelect: (item: TitleItem) => void;
-  isFav: (id: number, type: string) => boolean;
-  onToggleFav: (item: TitleItem) => void;
   emptyText?: string;
   showRank?: boolean;
 }
@@ -23,8 +21,6 @@ export const TitleRow = ({
   subtitle,
   items,
   onSelect,
-  isFav,
-  onToggleFav,
   emptyText,
   showRank,
 }: Props): React.JSX.Element | null => {
@@ -44,15 +40,13 @@ export const TitleRow = ({
         data={items}
         horizontal
         showsHorizontalScrollIndicator={false}
+        // La primera tarjeta empezaba pegada al borde izquierdo (x=0)
+        // mientras el título de la fila lleva padding: en TV se veía
+        // cortada. Mismo padding que el encabezado.
+        contentContainerStyle={{ paddingHorizontal: spacing.lg }}
         keyExtractor={(it) => it.type + '-' + it.id}
         renderItem={({ item, index }) => (
-          <MovieCard
-            item={item}
-            onSelect={onSelect}
-            isFav={isFav(item.id, item.type)}
-            onToggleFav={onToggleFav}
-            rank={showRank ? index + 1 : undefined}
-          />
+          <MovieCard item={item} onSelect={onSelect} rank={showRank ? index + 1 : undefined} />
         )}
       />
     </View>

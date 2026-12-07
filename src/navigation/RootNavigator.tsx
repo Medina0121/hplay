@@ -4,14 +4,22 @@
 // En el web, esto era el router por hash (#/pelicula/:id…); en
 // nativo, cada pantalla es una ruta del stack y el botón Atrás del
 // sistema funciona igual.
+//
+// En TV no hay barra inferior: el menú está a la izquierda, fijo
+// (tabBarPosition 'left' + tabBar propia), porque bajar por todas
+// las filas para llegar al menú no es usable con el control remoto.
+// En celular se queda la barra inferior de siempre. Los iconos son
+// Ionicons, no emojis.
 
 import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text } from 'react-native';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import type { TitleItem, TitleType } from '../types';
-import { colors } from '../theme';
+import { colors, isTV } from '../theme';
 import { HomeScreen } from '../screens/HomeScreen';
 import { MoviesScreen } from '../screens/MoviesScreen';
 import { SeriesScreen } from '../screens/SeriesScreen';
@@ -43,42 +51,127 @@ export type TabParamList = {
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
 
-const tabIcon = (label: string, focused: boolean): React.JSX.Element => (
-  <Text style={{ fontSize: 20, color: focused ? colors.red : colors.muted }}>{label}</Text>
+type TabIconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const TAB_ICONS: Record<keyof TabParamList, TabIconName> = {
+  Home: 'home',
+  Movies: 'film',
+  Series: 'tv',
+  Search: 'search',
+  MyList: 'heart',
+};
+
+const TAB_LABELS: Record<keyof TabParamList, string> = {
+  Home: 'Inicio',
+  Movies: 'Películas',
+  Series: 'Series',
+  Search: 'Buscar',
+  MyList: 'Mi Lista',
+};
+
+// Barra lateral de TV: logo + las 5 secciones + Ajustes abajo.
+// Es el tabBar propio del navegador (recibe state y navigation del
+// tab): el botón activo se marca en rojo. Los botones son Pressable
+// enfocables: con el control remoto se baja por ellos y a la derecha
+// se entra al contenido. Ajustes no es un tab, es pantalla del stack:
+// se llega con getParent().
+const TvSidebar = ({ state, navigation }: BottomTabBarProps): React.JSX.Element => (
+  <View style={styles.sidebar}>
+    <Text style={styles.sidebarLogo}>H!Play</Text>
+    {state.routes.map((route, index) => {
+      const focused = state.index === index;
+      const name = route.name as keyof TabParamList;
+      return (
+        <Pressable
+          key={route.key}
+          style={[styles.sidebarItem, focused && styles.sidebarItemActive]}
+          onPress={() => navigation.navigate(route.name)}
+          hasTVPreferredFocus={index === 0}
+          accessibilityLabel={TAB_LABELS[name]}>
+          <Ionicons
+            name={TAB_ICONS[name]}
+            size={26}
+            color={focused ? colors.white : colors.muted}
+          />
+          <Text style={[styles.sidebarLabel, focused && styles.sidebarLabelActive]}>
+            {TAB_LABELS[name]}
+          </Text>
+        </Pressable>
+      );
+    })}
+    <View style={styles.sidebarSpacer} />
+    <Pressable
+      style={styles.sidebarItem}
+      onPress={() => navigation.getParent()?.navigate('Settings')}
+      accessibilityLabel="Ajustes">
+      <Ionicons name="settings" size={26} color={colors.muted} />
+      <Text style={styles.sidebarLabel}>Ajustes</Text>
+    </Pressable>
+  </View>
 );
 
 const Tabs = (): React.JSX.Element => (
   <Tab.Navigator
+    // En TV el tabBar es la barra lateral; en celular, la inferior
+    // (por defecto). El tabBar propio va como prop del navegador,
+    // no en screenOptions.
+    tabBar={isTV ? (props) => <TvSidebar {...props} /> : undefined}
     screenOptions={{
       headerShown: false,
       tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.border },
       tabBarActiveTintColor: colors.text,
       tabBarInactiveTintColor: colors.muted,
+      tabBarPosition: isTV ? 'left' : 'bottom',
     }}>
     <Tab.Screen
       name="Home"
       component={HomeScreen}
-      options={{ title: 'Inicio', tabBarIcon: ({ focused }) => tabIcon('▶', focused) }}
+      options={{
+        title: 'Inicio',
+        tabBarIcon: ({ focused, color }) => (
+          <Ionicons name="home" size={24} color={focused ? colors.red : color} />
+        ),
+      }}
     />
     <Tab.Screen
       name="Movies"
       component={MoviesScreen}
-      options={{ title: 'Películas', tabBarIcon: ({ focused }) => tabIcon('🎬', focused) }}
+      options={{
+        title: 'Películas',
+        tabBarIcon: ({ focused, color }) => (
+          <Ionicons name="film" size={24} color={focused ? colors.red : color} />
+        ),
+      }}
     />
     <Tab.Screen
       name="Series"
       component={SeriesScreen}
-      options={{ title: 'Series', tabBarIcon: ({ focused }) => tabIcon('📺', focused) }}
+      options={{
+        title: 'Series',
+        tabBarIcon: ({ focused, color }) => (
+          <Ionicons name="tv" size={24} color={focused ? colors.red : color} />
+        ),
+      }}
     />
     <Tab.Screen
       name="Search"
       component={SearchScreen}
-      options={{ title: 'Buscar', tabBarIcon: ({ focused }) => tabIcon('🔍', focused) }}
+      options={{
+        title: 'Buscar',
+        tabBarIcon: ({ focused, color }) => (
+          <Ionicons name="search" size={24} color={focused ? colors.red : color} />
+        ),
+      }}
     />
     <Tab.Screen
       name="MyList"
       component={MyListScreen}
-      options={{ title: 'Mi Lista', tabBarIcon: ({ focused }) => tabIcon('♥', focused) }}
+      options={{
+        title: 'Mi Lista',
+        tabBarIcon: ({ focused, color }) => (
+          <Ionicons name="heart" size={24} color={focused ? colors.red : color} />
+        ),
+      }}
     />
   </Tab.Navigator>
 );
@@ -113,3 +206,45 @@ export const RootNavigator = (): React.JSX.Element => (
     </Stack.Navigator>
   </NavigationContainer>
 );
+
+const styles = StyleSheet.create({
+  sidebar: {
+    width: 220,
+    backgroundColor: colors.bg,
+    borderRightWidth: 1,
+    borderRightColor: colors.border,
+    paddingTop: 32,
+    paddingHorizontal: 12,
+    paddingBottom: 16,
+  },
+  sidebarLogo: {
+    color: colors.text,
+    fontSize: 30,
+    fontWeight: '900',
+    paddingHorizontal: 12,
+    marginBottom: 24,
+  },
+  sidebarItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    minHeight: 56,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+  },
+  sidebarItemActive: {
+    backgroundColor: colors.red,
+  },
+  sidebarLabel: {
+    color: colors.muted,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  sidebarLabelActive: {
+    color: colors.white,
+    fontWeight: '800',
+  },
+  sidebarSpacer: {
+    flex: 1,
+  },
+});

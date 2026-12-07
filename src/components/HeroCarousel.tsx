@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { TitleItem } from '../types';
 import { colors, sizes, spacing } from '../theme';
@@ -31,7 +32,10 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
   const [paused, setPaused] = useState(false);
   const listRef = useRef<FlatList<TitleItem> | null>(null);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const width = Dimensions.get('window').width;
+  // Ancho real del contenedor, no de la ventana: en TV la barra
+  // lateral quita ~220 px y las diapositivas con el ancho de la
+  // ventana se salían de la pantalla. Se mide con onLayout.
+  const [width, setWidth] = useState(Dimensions.get('window').width);
   const count = slides.length;
 
   const goTo = useCallback(
@@ -84,18 +88,28 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
 
   if (count === 0) {
     return (
-      <View style={[styles.hero, { height: sizes.heroHeight }]}>
-        <Text style={styles.kicker}>H!PLAY</Text>
-        <Text style={styles.title}>H!Play</Text>
-        <Text style={styles.overview}>
-          Busca una película o serie, abre su ficha y mírala en latino con MovieMaster o UnLimPlay.
-        </Text>
+      <View
+        style={[styles.hero, { height: sizes.heroHeight }]}
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+        {/* Sin backdrop no hay carrusel: el texto llevaba el mismo
+        padding que las diapositivas (content) o el título H!Play se
+        cortaba por la izquierda en TV. */}
+        <View style={[styles.content, styles.fallbackContent]}>
+          <Text style={styles.kicker}>H!PLAY</Text>
+          <Text style={styles.title}>H!Play</Text>
+          <Text style={styles.overview}>
+            Busca una película o serie, abre su ficha y mírala en latino con MovieMaster o
+            UnLimPlay.
+          </Text>
+        </View>
       </View>
     );
   }
 
   return (
-    <View style={[styles.hero, { height: sizes.heroHeight }]}>
+    <View
+      style={[styles.hero, { height: sizes.heroHeight }]}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <FlatList
         ref={listRef}
         data={slides}
@@ -136,7 +150,10 @@ export const HeroCarousel = ({ items, onPlay, onInfo }: Props): React.JSX.Elemen
                     ) : null}
                     <View style={styles.actions}>
                       <Pressable style={styles.playBtn} onPress={() => onPlay(item)}>
-                        <Text style={styles.playLabel}>▶ Ver ahora</Text>
+                        <View style={styles.btnContent}>
+                          <Ionicons name="play" size={18} color={colors.white} />
+                          <Text style={styles.playLabel}>Ver ahora</Text>
+                        </View>
                       </Pressable>
                       <Pressable style={styles.infoBtn} onPress={() => onInfo(item)}>
                         <Text style={styles.infoLabel}>Más información</Text>
@@ -192,6 +209,10 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     paddingBottom: 48,
   },
+  fallbackContent: {
+    flex: 1,
+    justifyContent: 'center',
+  },
   kicker: {
     color: colors.cyan,
     fontWeight: '800',
@@ -225,6 +246,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     minHeight: 44,
     justifyContent: 'center',
+  },
+  btnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   playLabel: {
     color: colors.white,
