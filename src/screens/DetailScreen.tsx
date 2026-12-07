@@ -3,7 +3,7 @@
 // géneros, temporadas/episodios, servicio/idioma, Reproducir,
 // Mi Lista, compartir y Relacionados. Port de DetailView.jsx.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -22,6 +22,7 @@ import type { EpisodeInfo, FullDetail, TitleItem } from '../types';
 import { colors, sizes, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { EpisodePicker, WatchControls } from '../components/WatchControls';
+import { PlayerView } from '../components/PlayerView';
 import { TitleGrid } from '../components/TitleGrid';
 import { backdropUrl, getDetails, getRelated, getSeasonEpisodes, posterUrl } from '../services/tmdb';
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -44,6 +45,13 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const [service, setService] = useState(settings.service);
   const [lang, setLang] = useState(settings.lang);
   const [shared, setShared] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  // ScrollView es componente de función en los tipos nuevos de RN:
+  // su instancia es ComponentRef<typeof ScrollView>, no ScrollView.
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  // Al tocar "Reproducir", el siguiente layout del reproductor hace
+  // scroll hasta él (ver onLayout del contenedor).
+  const scrollToPlayerRef = useRef(false);
 
   useEffect(() => {
     const load = async (): Promise<void> => {
@@ -103,9 +111,9 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
     if (!detail) {
       return;
     }
-    // Un solo toque arranca el video: el Player construye el embed
-    // con autoplay=1 (MovieMaster lo documenta). Guardar en el
-    // historial al arrancar, como hace el web.
+    // Un solo toque arranca el video EN la ficha, debajo de la
+    // sinopsis, como en el web (v4): nada de pantalla aparte. Guardar
+    // en el historial al arrancar, como hace el web.
     recordPlayback({
       id: detail.id,
       type: detail.type,
@@ -117,8 +125,9 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
       duration: 0,
       lastWatched: new Date().toISOString(),
     });
-    navigation.navigate('Player', { item: detail, season, episode, service, lang });
-  }, [detail, season, episode, service, lang, navigation, recordPlayback]);
+    scrollToPlayerRef.current = true;
+    setPlaying(true);
+  }, [detail, season, episode, recordPlayback]);
 
   const shareTitle = useCallback(async (): Promise<void> => {
     if (!detail) {
@@ -145,7 +154,7 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
       : null;
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView ref={scrollRef} style={styles.container}>
       {detail?.backdrop ? (
         <ImageBackground
           source={{ uri: backdropUrl(detail.backdrop) }}
@@ -250,6 +259,34 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                 <Text style={styles.ghostLabel}>{shared ? '✓ Compartido' : '🔗 Compartir'}</Text>
               </Pressable>
             </View>
+
+            {playing ? (
+              <View
+                style={styles.playerWrap}
+                onLayout={(e) => {
+                  if (scrollToPlayerRef.current) {
+                    scrollToPlayerRef.current = false;
+                    // layout.y es relativo al body; el body empieza en
+                    // el contenido en 260 (backdrop) - 60 (marginTop)
+                    // = 200 cuando hay backdrop, y en 0 cuando no.
+                    const bodyTop = detail.backdrop ? 200 : 0;
+                    scrollRef.current?.scrollTo({
+                      y: Math.max(0, bodyTop + e.nativeEvent.layout.y - 8),
+                      animated: true,
+                    });
+                  }
+                }}>
+                <PlayerView
+                  item={detail}
+                  season={season}
+                  episode={episode}
+                  initialService={service}
+                  initialLang={lang}
+                  layout="inline"
+                  onClose={() => setPlaying(false)}
+                />
+              </View>
+            ) : null}
           </>
         ) : null}
 
@@ -396,6 +433,9 @@ const styles = StyleSheet.create({
   ghostLabel: {
     color: colors.text,
     fontWeight: '700',
+  },
+  playerWrap: {
+    marginTop: spacing.lg,
   },
   relatedTitle: {
     color: colors.text,

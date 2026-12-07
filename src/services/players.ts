@@ -70,11 +70,27 @@ export const buildEmbedUrl = (
     : 'https://api.moviemaster.lat/e/movie/' + id + langParam;
 };
 
+// Página local que incrusta el embed dentro de un <iframe> con el
+// mismo sandbox del web app. MovieMaster se niega a reproducir
+// cuando su URL se carga como documento principal ("Este reproductor
+// solo funciona incrustado", visto en el celular 6 dic 2026): en un
+// WebView el embed ES el documento principal, así que se carga esta
+// página local y dentro de ella el iframe con el embed. La URL solo
+// lleva IDs numéricos de TMDB y el idioma (enum LAT/ESP/SUB), nada
+// de entrada del usuario. Sin scripts: el reenvío de mm:time lo hace
+// el injectedJavaScript del WebView (ver PlayerView).
+export const buildFramedEmbedHtml = (embedUrl: string): string =>
+  '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
+  + '<style>html,body{margin:0;padding:0;background:#000;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style></head>'
+  + '<body><iframe src="'
+  + embedUrl
+  + '" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="encrypted-media"></iframe></body></html>';
+
 export const serviceById = (id: string): ServiceInfo =>
   SERVICES.find((s) => s.id === id) || SERVICES[0];
 
 // Host del embed: el WebView solo deja navegar dentro de este host
-// (ver PlayerScreen). Nada de abrir el video en el navegador: el
+// (ver PlayerView). Nada de abrir el video en el navegador: el
 // video se ve solo dentro de la app y la fuente queda oculta.
 export const embedHost = (service: string): string =>
   service === UNLIMPLAY ? 'unlimplay.com' : 'api.moviemaster.lat';
