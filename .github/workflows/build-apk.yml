@@ -97,7 +97,10 @@ jobs:
         run: npx expo prebuild --platform android --non-interactive
 
       - name: Llave de firmado
-        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/release.keystore
+        run: |
+          echo "Longitud del secreto base64: $(printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | wc -c)"
+          printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -di > android/app/release.keystore
+          keytool -list -keystore android/app/release.keystore -storepass "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
 
       - name: Compilar APK release
         run: ./gradlew :app:assembleRelease --no-daemon -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/android/app/release.keystore" -Pandroid.injected.signing.store.password="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" -Pandroid.injected.signing.key.alias="${{ secrets.ANDROID_KEY_ALIAS }}" -Pandroid.injected.signing.key.password="${{ secrets.ANDROID_KEY_PASSWORD }}"
