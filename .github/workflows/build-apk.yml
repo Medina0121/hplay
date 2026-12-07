@@ -1,0 +1,121 @@
+# Compila el APK de H!Play en GitHub Actions y lo publica en Releases.
+# No necesita cuenta de Expo ni Android Studio: el runner instala
+# Node, Java y el Android SDK, corre prebuild + Gradle y sube el APK.
+#
+# Disparadores:
+#  - push que toque este archivo (la primera subida ya compila)
+#  - workflow_dispatch manual (input version, ej. v1.0.1)
+#  - push de un tag v* (ej. v1.0.1)
+#
+# Salen dos APK debug (firmados con la llave de debug: instalables
+# por sideload, sin Play Store):
+#  - HPlay-phone.apk: la app normal de celular
+#  - HPlay-tv.apk: con EXPO_TV=1, para el TV box Mirati
+# Un build release con keystore propio queda para después: requiere
+# guardar una llave que no se puede perder.
+#
+# Los minutos de Actions en repos privados son 2000 gratis al mes;
+# los dos builds rondan ~30 min en total.
+
+name: Build APK
+
+on:
+  push:
+    paths:
+      - '.github/workflows/build-apk.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión del release (ej. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: APK ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        variant: [phone, tv]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Plataforma y build-tools (Expo SDK 58)
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Prebuild Android (TV)
+        if: matrix.variant == 'tv'
+        env:
+          EXPO_TV: '1'
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Prebuild Android (celular)
+        if: matrix.variant == 'phone'
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Compilar APK debug
+        run: ./gradlew :app:assembleDebug --no-daemon
+        working-directory: android
+
+      - name: Renombrar APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/HPlay-${{ matrix.variant }}.apk"
+          ls -lh out/
+
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: hplay-${{ matrix.variant }}-apk
+          path: out/HPlay-${{ matrix.variant }}.apk
+          if-no-files-found: error
+
+  release:
+    name: Publicar release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Bajar artefactos
+        uses: actions/download-artifact@v4
+        with:
+          path: apks
+          merge-multiple: true
+
+      - name: Crear/actualizar release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || 'v1.0.0' }}
+          name: H!Play ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || 'v1.0.0' }}
+          body: |
+            APK de H!Play para instalar por sideload (sin Play Store).
+            - HPlay-phone.apk: celular Android.
+            - HPlay-tv.apk: TV box Android TV (Mirati).
+            Builds debug (firmados con llave de debug). En el celular se instala abriendo el APK; en la TV, pasándolo por USB o con adb install.
+          files: |
+            apks/HPlay-phone.apk
+            apks/HPlay-tv.apk
+          fail_on_unmatched_files: true
