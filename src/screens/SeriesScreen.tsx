@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { Genre, TitleItem } from '../types';
-import { colors, spacing } from '../theme';
+import { colors, screenPad, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { TitleRow } from '../components/TitleRow';
 import { TitleGrid } from '../components/TitleGrid';
@@ -120,22 +120,22 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 28,
     fontWeight: '900',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     paddingTop: spacing.lg,
   },
   subtitle: {
     color: colors.muted,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     marginTop: 4,
   },
   error: {
     color: colors.muted,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     marginTop: 8,
   },
   genres: {
     marginTop: spacing.lg,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
   },
   genresTitle: {
     color: colors.text,

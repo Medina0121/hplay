@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { TitleItem } from '../types';
-import { colors, spacing } from '../theme';
+import { colors, screenPad, spacing } from '../theme';
 import { TitleGrid } from '../components/TitleGrid';
 import { ErrorBox } from '../components/ErrorBox';
 import { FALLBACK_TITLES, hasKey, normalizeItem, searchTmdb } from '../services/tmdb';
@@ -77,12 +77,12 @@ export const SearchScreen = (): React.JSX.Element => {
     }
   }, [status]);
 
-  // Escribir busca solo, con 300 ms de espera para no pedirle a
-  // TMDB por cada letra. No hay navegación aquí: nada de cambiar
-  // de pantalla ni de reseteo del texto mientras escribes.
-  useEffect(() => {
-    const text = query.trim();
-    if (!text) {
+  // Al borrar el texto, el reseteo es inmediato y va en el
+  // manejador (evento), no en un efecto: el lint prohíbe setState
+  // síncrono dentro de efectos.
+  const updateQuery = useCallback((text: string): void => {
+    setQuery(text);
+    if (!text.trim()) {
       if (timerRef.current) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -90,6 +90,15 @@ export const SearchScreen = (): React.JSX.Element => {
       setStatus('idle');
       setItems([]);
       setError(null);
+    }
+  }, []);
+
+  // Escribir busca solo, con 300 ms de espera para no pedirle a
+  // TMDB por cada letra. No hay navegación aquí: nada de cambiar
+  // de pantalla ni de reseteo del texto mientras escribes.
+  useEffect(() => {
+    const text = query.trim();
+    if (!text) {
       return undefined;
     }
     timerRef.current = setTimeout(() => runSearch(text), 300);
@@ -132,7 +141,7 @@ export const SearchScreen = (): React.JSX.Element => {
         <TextInput
           style={styles.input}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={updateQuery}
           placeholder="Buscar película o serie…"
           placeholderTextColor={colors.muted}
           returnKeyType="search"
@@ -144,7 +153,7 @@ export const SearchScreen = (): React.JSX.Element => {
           <Ionicons name="search" size={20} color={colors.text} />
         </Pressable>
         {query ? (
-          <Pressable style={styles.clearBtn} onPress={() => setQuery('')}>
+          <Pressable style={styles.clearBtn} onPress={() => updateQuery('')}>
             <Text style={styles.clearText}>Limpiar</Text>
           </Pressable>
         ) : null}
@@ -195,7 +204,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    padding: spacing.lg,
+    padding: screenPad,
   },
   searchRow: {
     flexDirection: 'row',

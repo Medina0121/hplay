@@ -19,7 +19,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import type { TitleItem, TitleType } from '../types';
-import { colors, isTV } from '../theme';
+import { colors, isTV, tvSafeTop } from '../theme';
 import { HomeScreen } from '../screens/HomeScreen';
 import { MoviesScreen } from '../screens/MoviesScreen';
 import { SeriesScreen } from '../screens/SeriesScreen';
@@ -257,8 +257,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     borderRightWidth: 1,
     borderRightColor: colors.border,
-    paddingTop: 32,
-    paddingHorizontal: 12,
+    // La barra estaba pegada al borde izquierdo: en TV con
+    // overscan el logo y el primer ítem se cortaban.
+    paddingTop: tvSafeTop,
+    paddingLeft: 24,
+    paddingRight: 12,
     paddingBottom: 16,
   },
   sidebarLogo: {

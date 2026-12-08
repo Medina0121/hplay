@@ -30,7 +30,11 @@ interface Props {
 // Mirati con 1 GB de RAM, decenas de pósters con Image se trababan.
 export const MovieCard = React.memo(({ item, onSelect, rank, width }: Props): React.JSX.Element => {
   const [focused, setFocused] = useState(false);
+  // Si el póster falla (red lenta, TMDB caído), antes quedaba la
+  // tarjeta en negro/gris vacía. Ahora se muestra el título.
+  const [imgFailed, setImgFailed] = useState(false);
   const uri = posterUrl(item.poster);
+  const showImage = Boolean(uri) && !imgFailed;
   return (
     <View
       style={[
@@ -43,7 +47,7 @@ export const MovieCard = React.memo(({ item, onSelect, rank, width }: Props): Re
         onPress={() => onSelect(item)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}>
-        {uri ? (
+        {showImage ? (
           <Image
             source={{ uri }}
             style={styles.poster}
@@ -51,6 +55,7 @@ export const MovieCard = React.memo(({ item, onSelect, rank, width }: Props): Re
             cachePolicy="memory-disk"
             transition={0}
             recyclingKey={uri}
+            onError={() => setImgFailed(true)}
           />
         ) : (
           <View style={[styles.poster, styles.noPoster]}>
@@ -90,7 +95,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   wrapFocused: {
-    borderColor: colors.red,
+    borderColor: colors.cyan,
+    borderWidth: 3,
   },
   card: {
     borderRadius: sizes.cardRadius,

@@ -2,14 +2,15 @@
 // progreso; tocar reanuda en el minuto guardado.
 
 import React, { useCallback } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { HistoryEntry } from '../types';
-import { colors, pct, spacing } from '../theme';
+import { colors, pct, screenPad, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { fmtDate, fmtTime } from '../services/history';
+import { TvPressable } from '../components/TvFocus';
 import { posterUrl } from '../services/tmdb';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
@@ -51,9 +52,9 @@ export const HistoryScreen = (): React.JSX.Element => {
         <Text style={styles.empty}>Aún no has visto nada. Reproduce un título y aparecerá aquí.</Text>
       ) : (
         <>
-          <Pressable style={styles.clearBtn} onPress={clearHistory}>
+          <TvPressable style={styles.clearBtn} onPress={clearHistory}>
             <Text style={styles.clearLabel}>Borrar historial</Text>
-          </Pressable>
+          </TvPressable>
           <FlatList
             data={history}
             removeClippedSubviews
@@ -66,7 +67,7 @@ export const HistoryScreen = (): React.JSX.Element => {
                 h.duration > 0 ? Math.min(100, Math.round((h.position / h.duration) * 100)) : 0;
               const uri = posterUrl(h.poster);
               return (
-                <Pressable style={styles.row} onPress={() => resume(h)}>
+                <TvPressable style={styles.row} onPress={() => resume(h)}>
                   {uri ? (
                     <Image
                       source={{ uri }}
@@ -101,7 +102,7 @@ export const HistoryScreen = (): React.JSX.Element => {
                         : 'Sin minuto guardado'}
                     </Text>
                   </View>
-                </Pressable>
+                </TvPressable>
               );
             }}
           />
@@ -115,7 +116,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    padding: spacing.lg,
+    padding: screenPad,
   },
   title: {
     color: colors.text,

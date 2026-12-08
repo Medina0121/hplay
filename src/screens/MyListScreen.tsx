@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { TitleItem } from '../types';
-import { colors, spacing } from '../theme';
+import { colors, screenPad, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { TitleGrid } from '../components/TitleGrid';
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -60,12 +60,12 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 28,
     fontWeight: '900',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     paddingTop: spacing.lg,
   },
   subtitle: {
     color: colors.muted,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     marginTop: 4,
   },
 });

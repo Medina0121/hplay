@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { colors, spacing } from '../theme';
+import { colors, screenPad, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { OptionRow } from '../components/WatchControls';
 import { LANGS, SERVICES } from '../services/players';
@@ -121,11 +121,13 @@ export const SettingsScreen = (): React.JSX.Element => {
       <Text style={styles.sectionTitle}>Acerca de H!Play</Text>
       <Text style={styles.text}>
         App personal para ver películas y series. Catálogo e imágenes de TMDB. Reproductores:
-        MovieMaster (predeterminado, latino) y UnLimPlay (respaldo).
+        MovieMaster (predeterminado, latino), UnLimPlay (respaldo) y VidSrc (respaldo, no
+        siempre en latino).
       </Text>
       <Text style={styles.text}>
-        El video se ve solo dentro de esta app: no hay enlaces para abrirlo en el navegador. Si un
-        servicio no carga, cambia al otro desde el reproductor.
+        El video se ve dentro de esta app; si un servicio va lento o se traba, cámbialo desde el
+        reproductor o ábrelo fuera de la app con su botón. Si un servicio no carga, cambia
+        al siguiente desde el reproductor.
       </Text>
       <View style={{ height: 32 }} />
     </ScrollView>
@@ -136,7 +138,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    padding: spacing.lg,
+    padding: screenPad,
   },
   title: {
     color: colors.text,

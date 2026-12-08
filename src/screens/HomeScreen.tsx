@@ -8,9 +8,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { HistoryEntry, TitleItem } from '../types';
-import { colors, pct, sizes, spacing } from '../theme';
+import { colors, pct, screenPad, sizes, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { HeroCarousel } from '../components/HeroCarousel';
+import { TvPressable } from '../components/TvFocus';
 import { TitleRow } from '../components/TitleRow';
 import { ErrorBox } from '../components/ErrorBox';
 import { fmtTime, fmtDate } from '../services/history';
@@ -85,9 +86,9 @@ export const HomeScreen = (): React.JSX.Element => {
             Tu llave se guarda solo en este dispositivo (SecureStore). Nunca se sube a ningún
             servidor.
           </Text>
-          <Pressable style={styles.setupBtn} onPress={() => navigation.navigate('Settings')}>
+          <TvPressable style={styles.setupBtn} onPress={() => navigation.navigate('Settings')}>
             <Text style={styles.setupBtnLabel}>Poner mi llave de TMDB</Text>
-          </Pressable>
+          </TvPressable>
         </View>
       ) : null}
 
@@ -134,7 +135,7 @@ export const HomeScreen = (): React.JSX.Element => {
                     h.duration > 0 ? Math.min(100, Math.round((h.position / h.duration) * 100)) : 0;
                   const uri = posterUrl(h.poster);
                   return (
-                    <Pressable style={styles.historyCard} onPress={() => resume(h)}>
+                    <TvPressable style={styles.historyCard} onPress={() => resume(h)}>
                       {uri ? (
                         <Image
                           source={{ uri }}
@@ -163,7 +164,7 @@ export const HomeScreen = (): React.JSX.Element => {
                             fmtTime(h.duration - h.position)
                           : fmtDate(h.lastWatched)}
                       </Text>
-                    </Pressable>
+                    </TvPressable>
                   );
                 }}
               />
@@ -215,15 +216,15 @@ export const HomeScreen = (): React.JSX.Element => {
           <TitleRow title="Mejor valoradas" items={catalog.topRated} onSelect={goToDetail} />
           <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} />
 
-          <Pressable style={styles.settingsRow} onPress={() => navigation.navigate('Settings')}>
+          <TvPressable style={styles.settingsRow} onPress={() => navigation.navigate('Settings')}>
             <View style={styles.settingsRowContent}>
               <Ionicons name="settings" size={20} color={colors.text} />
               <Text style={styles.settingsLabel}>Ajustes y llave de TMDB</Text>
             </View>
-          </Pressable>
+          </TvPressable>
           <Text style={styles.footer}>
-            H!Play — proyecto personal. Catálogo e imágenes de TMDB. Reproductores: MovieMaster y
-            UnLimPlay.
+            H!Play — proyecto personal. Catálogo e imágenes de TMDB. Reproductores: MovieMaster,
+            UnLimPlay y VidSrc.
           </Text>
           <View style={{ height: 24 }} />
         </>
@@ -243,7 +244,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 10,
     padding: spacing.lg,
-    margin: spacing.lg,
+    margin: screenPad,
   },
   setupTitle: {
     color: colors.text,
@@ -273,7 +274,7 @@ const styles = StyleSheet.create({
     borderColor: '#6b6b1e',
     borderRadius: 10,
     padding: 12,
-    marginHorizontal: spacing.lg,
+    marginHorizontal: screenPad,
     marginTop: spacing.lg,
     color: colors.text,
   },
@@ -288,7 +289,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
   },
   heading: {
     color: colors.text,
@@ -301,12 +302,12 @@ const styles = StyleSheet.create({
   },
   hint: {
     color: colors.muted,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     marginTop: spacing.lg,
   },
   historyCard: {
     width: 150,
-    marginLeft: spacing.lg,
+    marginLeft: screenPad,
     marginTop: 8,
   },
   historyPoster: {
@@ -348,7 +349,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   settingsRow: {
-    margin: spacing.lg,
+    margin: screenPad,
     marginTop: 24,
     backgroundColor: colors.bgSoft,
     borderWidth: 1,
@@ -371,6 +372,6 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: sizes.smallFont,
     textAlign: 'center',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
   },
 });

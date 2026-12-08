@@ -4,7 +4,7 @@
 import React from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import type { TitleItem } from '../types';
-import { colors, sizes, spacing } from '../theme';
+import { colors, screenPad, sizes, spacing } from '../theme';
 import { MovieCard } from './MovieCard';
 
 interface Props {
@@ -43,13 +43,13 @@ export const TitleRow = React.memo(({
         // Virtualización afinada para el Mirati: sin esto cada fila
         // montaba sus 20 tarjetas con imagen a la vez.
         removeClippedSubviews
-        maxToRenderPerBatch={4}
-        windowSize={5}
-        initialNumToRender={5}
+        maxToRenderPerBatch={3}
+        windowSize={3}
+        initialNumToRender={4}
         // La primera tarjeta empezaba pegada al borde izquierdo (x=0)
         // mientras el título de la fila lleva padding: en TV se veía
         // cortada. Mismo padding que el encabezado.
-        contentContainerStyle={{ paddingHorizontal: spacing.lg }}
+        contentContainerStyle={{ paddingHorizontal: screenPad }}
         keyExtractor={(it) => it.type + '-' + it.id}
         renderItem={({ item, index }) => (
           <MovieCard item={item} onSelect={onSelect} rank={showRank ? index + 1 : undefined} />
@@ -69,17 +69,17 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: sizes.titleFont,
     fontWeight: '800',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     marginBottom: 2,
   },
   subtitle: {
     color: colors.muted,
     fontSize: sizes.smallFont,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
     marginBottom: spacing.sm,
   },
   muted: {
     color: colors.muted,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
   },
 });

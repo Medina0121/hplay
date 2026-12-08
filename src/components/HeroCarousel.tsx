@@ -18,7 +18,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Dimensions,
   FlatList,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -27,8 +26,9 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { TitleItem } from '../types';
-import { colors, isTV, sizes, spacing } from '../theme';
+import { colors, isTV, screenPad, sizes } from '../theme';
 import { backdropUrl, posterUrl } from '../services/tmdb';
+import { TvPressable } from './TvFocus';
 
 interface Props {
   items: TitleItem[];
@@ -52,7 +52,12 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
   const posterUri = posterUrl(item.poster);
   const showImage = uri !== '' && !imgFailed;
   return (
-    <View style={{ width }}>
+    // Altura explícita: antes la diapositiva solo tenía ancho y el
+    // hijo con flex:1 colapsaba a 0 en TV, así que el carrusel se
+    // veía vacío (sin imagen ni texto) aunque las flechas
+    // funcionaban. Con altura fija, el backdrop y el texto
+    // siempre tienen dónde pintarse.
+    <View style={{ width, height: sizes.heroHeight }}>
       <View style={styles.backdrop}>
         {showImage ? (
           <Image
@@ -104,15 +109,15 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
               </Text>
             ) : null}
             <View style={styles.actions}>
-              <Pressable style={styles.playBtn} onPress={() => onPlay(item)}>
+              <TvPressable style={styles.playBtn} onPress={() => onPlay(item)}>
                 <View style={styles.btnContent}>
                   <Ionicons name="play" size={18} color={colors.white} />
                   <Text style={styles.playLabel}>Ver ahora</Text>
                 </View>
-              </Pressable>
-              <Pressable style={styles.infoBtn} onPress={() => onInfo(item)}>
+              </TvPressable>
+              <TvPressable style={styles.infoBtn} onPress={() => onInfo(item)}>
                 <Text style={styles.infoLabel}>Más información</Text>
-              </Pressable>
+              </TvPressable>
             </View>
           </View>
         </LinearGradient>
@@ -124,7 +129,11 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
 HeroSlide.displayName = 'HeroSlide';
 
 export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React.JSX.Element => {
-  const slides = (items || []).filter((it) => it && it.backdrop).slice(0, 5);
+  // Antes se exigía backdrop: los títulos sin backdrop (todo el
+  // catálogo de ejemplo, y algunos de TMDB) quedaban fuera y el
+  // carrusel salía vacío. Con póster basta: la diapositiva ya
+  // tiene respaldo con degradado + póster si el backdrop falla.
+  const slides = (items || []).filter((it) => it && (it.backdrop || it.poster)).slice(0, 5);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const listRef = useRef<FlatList<TitleItem> | null>(null);
@@ -203,8 +212,8 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
           <Text style={styles.kicker}>H!PLAY</Text>
           <Text style={styles.title}>H!Play</Text>
           <Text style={styles.overview}>
-            Busca una película o serie, abre su ficha y mírala en latino con MovieMaster o
-            UnLimPlay.
+            Busca una película o serie, abre su ficha y mírala en latino con MovieMaster,
+            UnLimPlay o VidSrc.
           </Text>
         </View>
       </View>
@@ -225,7 +234,14 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
         renderItem={renderSlide}
         getItemLayout={(_data, i) => ({ length: width, offset: width * i, index: i })}
         initialNumToRender={1}
+        maxToRenderPerBatch={1}
         windowSize={3}
+        // Si el ancho cambió tras medir el contenedor, scrollToIndex
+        // puede fallar: caer a scrollToOffset en vez de quedarse en
+        // la diapositiva anterior (o en blanco).
+        onScrollToIndexFailed={(info) => {
+          listRef.current?.scrollToOffset({ offset: info.index * width, animated: true });
+        }}
         onMomentumScrollEnd={(e) => {
           const i = Math.round(e.nativeEvent.contentOffset.x / width);
           if (i !== index) {
@@ -236,23 +252,23 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
       />
       {count > 1 ? (
         <View style={styles.controls}>
-          <Pressable style={styles.arrow} onPress={goPrev} accessibilityLabel="Anterior destacado">
+          <TvPressable style={styles.arrow} onPress={goPrev} accessibilityLabel="Anterior destacado">
             <Text style={styles.arrowText}>‹</Text>
-          </Pressable>
+          </TvPressable>
           <View style={styles.dots}>
             {slides.map((s, i) => (
-              <Pressable
+              <TvPressable
                 key={s.type + '-' + s.id}
                 style={styles.dotHit}
                 onPress={() => goTo(i)}
                 accessibilityLabel={'Ir al destacado ' + (i + 1)}>
                 <View style={[styles.dot, i === index && styles.dotActive]} />
-              </Pressable>
+              </TvPressable>
             ))}
           </View>
-          <Pressable style={styles.arrow} onPress={goNext} accessibilityLabel="Siguiente destacado">
+          <TvPressable style={styles.arrow} onPress={goNext} accessibilityLabel="Siguiente destacado">
             <Text style={styles.arrowText}>›</Text>
-          </Pressable>
+          </TvPressable>
           <Text style={styles.counter}>
             {index + 1} / {count}
           </Text>
@@ -286,7 +302,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   content: {
-    padding: spacing.lg,
+    padding: screenPad,
     paddingBottom: 48,
   },
   fallbackContent: {

@@ -46,6 +46,30 @@ export const spacing = {
   xl: 24,
 } as const;
 
+// ---- Márgenes seguros de TV (overscan) ----
+// Las TV recortan entre un 2% y un 5% en cada borde (overscan):
+// con 16 px el texto quedaba pegado a la "pared" y en algunas TV
+// se cortaba. 48 px horizontales (~2,5% de 1920) y 32 px
+// verticales dejan todo dentro de la zona segura. En celular
+// sigue siendo 16 px. Usar screenPad para TODO padding/margen
+// horizontal exterior de pantallas, filas y secciones en TV.
+export const screenPad = isTV ? 48 : spacing.lg;
+export const tvSafeTop = isTV ? 32 : 0;
+export const tvSafeBottom = isTV ? 32 : 0;
+
+// ---- Foco del control remoto (TV) ----
+// Un solo sistema de foco para toda la app: borde cian grueso +
+// fondo suave. Antes cada pantalla inventaba el suyo (o ninguno:
+// en la ficha de Detalle solo Reproducir tenía foco visible y al
+// moverte a servicio/idioma/Mi lista te perdías). El componente
+// TvPressable (src/components/TvFocus.tsx) lo aplica; estos
+// tokens son para los casos que necesitan el estilo a mano.
+export const focus = {
+  borderWidth: 3,
+  borderColor: '#22d3ee',
+  background: '#1a2b33',
+} as const;
+
 export const sizes = {
   // Ancho fijo de tarjeta por plataforma: ninguna tarjeta se mide
   // por su imagen, todas quedan iguales (misma regla que el web).

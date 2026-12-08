@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { TitleItem } from '../types';
-import { colors, isTV, sizes, spacing } from '../theme';
+import { colors, isTV, screenPad, sizes, spacing } from '../theme';
 import { MovieCard } from './MovieCard';
 
 interface Props {
@@ -47,7 +47,7 @@ export const TitleGrid = React.memo(({
   const measured =
     sectionWidth > 0
       ? Math.floor(
-          (sectionWidth - spacing.lg * 2 - (numColumns - 1) * GRID_GAP) / numColumns,
+          (sectionWidth - screenPad * 2 - (numColumns - 1) * GRID_GAP) / numColumns,
         )
       : sizes.cardWidth;
   const cardWidth = Math.min(sizes.cardWidth, measured);
@@ -104,7 +104,7 @@ TitleGrid.displayName = 'TitleGrid';
 const styles = StyleSheet.create({
   section: {
     marginTop: spacing.lg,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: screenPad,
   },
   // Con scroll propio, la sección llena el espacio que queda en la
   // pantalla: sin flex:1 la lista mediría lo que miden sus hijos y

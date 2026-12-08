@@ -4,12 +4,13 @@
 // mismo diseño oscuro de H!Play. Port de WatchControls.jsx +
 // EpisodePicker.jsx del web app.
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { EpisodeInfo, SeasonInfo } from '../types';
 import { colors, sizes, spacing } from '../theme';
 import { LANGS, SERVICES } from '../services/players';
+import { tvFocusRing } from './TvFocus';
 
 interface OptionRowProps {
   label: string;
@@ -18,26 +19,35 @@ interface OptionRowProps {
   onSelect: (value: any) => void;
 }
 
-export const OptionRow = ({ label, options, selected, onSelect }: OptionRowProps): React.JSX.Element => (
-  <View style={styles.block}>
-    <Text style={styles.label}>{label}</Text>
-    <View style={styles.options}>
-      {options.map((o) => {
-        const active = String(o.value) === String(selected);
-        return (
-          <Pressable
-            key={String(o.value)}
-            style={[styles.option, active && styles.optionActive]}
-            onPress={() => onSelect(o.value)}>
-            <Text style={[styles.optionText, active && styles.optionTextActive]} numberOfLines={2}>
-              {o.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+export const OptionRow = ({ label, options, selected, onSelect }: OptionRowProps): React.JSX.Element => {
+  // Foco TV: qué opción tiene el control encima. Sin esto, en TV
+  // moverse entre servicios/idiomas/temporadas era invisible: la
+  // opción ACTIVA se veía (borde rojo), pero la ENFOCADA no.
+  const [focusedValue, setFocusedValue] = useState<string | null>(null);
+  return (
+    <View style={styles.block}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.options}>
+        {options.map((o) => {
+          const active = String(o.value) === String(selected);
+          const focused = focusedValue === String(o.value);
+          return (
+            <Pressable
+              key={String(o.value)}
+              style={[styles.option, active && styles.optionActive, tvFocusRing(focused)]}
+              onPress={() => onSelect(o.value)}
+              onFocus={() => setFocusedValue(String(o.value))}
+              onBlur={() => setFocusedValue((cur) => (cur === String(o.value) ? null : cur))}>
+              <Text style={[styles.optionText, active && styles.optionTextActive]} numberOfLines={2}>
+                {o.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
-  </View>
-);
+  );
+};
 
 interface WatchControlsProps {
   service: string;
@@ -75,7 +85,7 @@ export const WatchControls = ({
         selected={lang}
         onSelect={onLangChange}
       />
-      <Text style={styles.hint}>En UnLimPlay el idioma se elige dentro de su propio reproductor.</Text>
+      <Text style={styles.hint}>En UnLimPlay y VidSrc el idioma se elige dentro de su propio reproductor.</Text>
     </View>
   );
 };

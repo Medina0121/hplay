@@ -19,9 +19,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { EpisodeInfo, FullDetail, TitleItem } from '../types';
-import { colors, isTV, sizes, spacing } from '../theme';
+import { colors, isTV, screenPad, sizes, spacing, tvSafeBottom, tvSafeTop } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { EpisodePicker, WatchControls } from '../components/WatchControls';
+import { TvPressable } from '../components/TvFocus';
 import { PlayerView } from '../components/PlayerView';
 import { TitleGrid } from '../components/TitleGrid';
 import { fmtTime } from '../services/history';
@@ -227,7 +228,9 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   if (isTV) {
     const langLabel = (LANGS.find((l) => l.value === lang) || LANGS[0]).label;
     return (
-      <ScrollView style={styles.tvContainer}>
+      <ScrollView
+        style={styles.tvContainer}
+        contentContainerStyle={styles.tvContent}>
         {loading && !detail ? (
           <View style={styles.loadingRow}>
             <ActivityIndicator color={colors.text} />
@@ -266,14 +269,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                     {detail.genres.map((g, i) => {
                       const gid = (detail.genreIds || [])[i];
                       return gid ? (
-                        <Pressable
+                        <TvPressable
                           key={g}
                           style={styles.chip}
                           onPress={() =>
                             navigation.navigate('Genre', { id: gid, tipo: detail.type, name: g })
                           }>
                           <Text style={styles.chipText}>{g}</Text>
-                        </Pressable>
+                        </TvPressable>
                       ) : (
                         <View key={g} style={styles.chip}>
                           <Text style={styles.chipText}>{g}</Text>
@@ -310,23 +313,23 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
             />
 
             <View style={styles.tvActions}>
-              <Pressable style={styles.tvPlayBtn} onPress={playTv} hasTVPreferredFocus>
+              <TvPressable style={styles.tvPlayBtn} onPress={playTv} hasTVPreferredFocus>
                 <View style={styles.btnContent}>
                   <Ionicons name="play" size={22} color={colors.white} />
                   <Text style={styles.tvPlayLabel}>Reproducir</Text>
                 </View>
-              </Pressable>
+              </TvPressable>
               {resumeEntry ? (
-                <Pressable style={styles.tvGhostBtn} onPress={playTv}>
+                <TvPressable style={styles.tvGhostBtn} onPress={playTv}>
                   <View style={styles.btnContent}>
                     <Ionicons name="play-circle" size={20} color={colors.text} />
                     <Text style={styles.ghostLabel}>
                       Continuar viendo · {fmtTime(resumeEntry.position)}
                     </Text>
                   </View>
-                </Pressable>
+                </TvPressable>
               ) : null}
-              <Pressable
+              <TvPressable
                 style={[styles.tvGhostBtn, inMyList(detail.id, detail.type) && styles.favActive]}
                 onPress={() => toggleFav(detail)}>
                 <View style={styles.btnContent}>
@@ -339,8 +342,8 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                     {inMyList(detail.id, detail.type) ? 'En mi lista' : 'Mi lista'}
                   </Text>
                 </View>
-              </Pressable>
-              <Pressable style={styles.tvGhostBtn} onPress={shareTitle}>
+              </TvPressable>
+              <TvPressable style={styles.tvGhostBtn} onPress={shareTitle}>
                 <View style={styles.btnContent}>
                   <Ionicons
                     name={shared ? 'checkmark' : 'share-social'}
@@ -349,7 +352,7 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                   />
                   <Text style={styles.ghostLabel}>{shared ? 'Compartido' : 'Compartir'}</Text>
                 </View>
-              </Pressable>
+              </TvPressable>
             </View>
             <Text style={styles.tvServiceLine}>
               Se reproducirá con {serviceById(service).shortLabel} · {langLabel}
@@ -754,8 +757,11 @@ const styles = StyleSheet.create({
   tvContainer: {
     flex: 1,
     backgroundColor: colors.bg,
-    paddingHorizontal: 32,
-    paddingTop: 24,
+    paddingHorizontal: screenPad,
+    paddingTop: tvSafeTop,
+  },
+  tvContent: {
+    paddingBottom: tvSafeBottom + 24,
   },
   tvRow: {
     flexDirection: 'row',

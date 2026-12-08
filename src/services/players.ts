@@ -1,7 +1,9 @@
 // Reproductores de video: constructores de URLs de embed.
-// Exactamente dos servicios, sin llaves ni tokens en ninguna URL.
+// Tres servicios, sin llaves ni tokens en ninguna URL.
 // Port directo de ver-pelicula/src/services/players.js.
 // Docs MovieMaster: https://api.moviemaster.lat/docs
+// VidSrc: formato /v2/embed/movie/{tmdbId} y
+// /v2/embed/tv/{tmdbId}/{season}/{episode} (verificado dic 2026).
 
 import type { TitleItem } from '../types';
 
@@ -10,6 +12,17 @@ export const MOVIEMASTER = 'moviemaster';
 
 // Servicio 2 · UnLimPlay (respaldo).
 export const UNLIMPLAY = 'unlimplay';
+
+// Servicio 3 · VidSrc (respaldo). Agregado en v1.2.0 porque los
+// dos primeros a veces van lentos o se traban: el contenido no
+// está en H!Play, está en servicios de terceros, así que la única
+// defensa real es tener otro servidor al que cambiar sin salir
+// de la app. VidSrc agrega varias fuentes por título y cambia
+// entre ellas dentro de su propio reproductor. HONESTO: su audio
+// es original con subtítulos en varios idiomas y NO siempre hay
+// pista en latino; si no hay latino, usa SUB dentro de VidSrc o
+// vuelve a MovieMaster. No se promete latino en este servicio.
+export const VIDSRC = 'vidsrc';
 
 export interface ServiceInfo {
   id: string;
@@ -34,6 +47,14 @@ export const SERVICES: ServiceInfo[] = [
     note: 'Respaldo · Puede congelarse al tocarlo en algunos dispositivos',
     warning:
       'UnLimPlay se ha congelado al tocarlo en algunos dispositivos (pantalla negra). Si te pasa, cierra con el botón Cerrar video y cambia a MovieMaster.',
+  },
+  {
+    id: VIDSRC,
+    label: 'Servicio 3 · VidSrc',
+    shortLabel: 'VidSrc',
+    note: 'Respaldo · Varios servidores por título',
+    warning:
+      'VidSrc no siempre tiene audio en latino: su audio suele ser original con subtítulos. Si no hay latino, cambia el idioma dentro de su reproductor o vuelve a MovieMaster.',
   },
 ];
 
@@ -64,11 +85,32 @@ export const buildEmbedUrl = (
       ? 'https://unlimplay.com/f/embed/tv/' + id + '/' + (season || 1) + '/' + (episode || 1)
       : 'https://unlimplay.com/f/embed/movie/' + id;
   }
+  if (service === VIDSRC) {
+    // VidSrc no documenta autoplay ni idioma por URL: no se
+    // inventan parámetros. Su reproductor trae su propio botón
+    // de play y su selector de servidor/idioma dentro.
+    return item.type === 'tv'
+      ? 'https://vidsrc.cc/v2/embed/tv/' + id + '/' + (season || 1) + '/' + (episode || 1)
+      : 'https://vidsrc.cc/v2/embed/movie/' + id;
+  }
   const langParam = '?lang=' + (lang || 'LAT') + (autoplay ? '&autoplay=1' : '');
   return item.type === 'tv'
     ? 'https://api.moviemaster.lat/e/tv/' + id + '/' + (season || 1) + '/' + (episode || 1) + langParam
     : 'https://api.moviemaster.lat/e/movie/' + id + langParam;
 };
+
+// Siguiente servicio en la lista (ciclo 1 → 2 → 3 → 1). Antes el
+// botón "Cambiar a…" solo alternaba entre dos; con tres servicios
+// tiene que ciclar, si no VidSrc quedaba inalcanzable desde el
+// reproductor de TV, donde no se ven los selectores.
+export const nextServiceId = (current: string): string => {
+  const i = SERVICES.findIndex((s) => s.id === current);
+  return SERVICES[(i + 1) % SERVICES.length].id;
+};
+
+// Solo MovieMaster necesita ir incrustado en un iframe (ver
+// buildFramedEmbedHtml). UnLimPlay y VidSrc cargan directo.
+export const needsFramedEmbed = (service: string): boolean => service === MOVIEMASTER;
 
 // Página local que incrusta el embed dentro de un <iframe> con el
 // mismo sandbox del web app. MovieMaster se niega a reproducir
@@ -85,7 +127,11 @@ export const buildEmbedUrl = (
 // pantalla al primer toque.
 export const buildFramedEmbedHtml = (embedUrl: string): string =>
   '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
-  + '<style>html,body{margin:0;padding:0;background:#000;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style></head>'
+  // 100vw/100vh + overflow hidden: el iframe llena TODO el
+  // WebView. Antes era height:100% con html/body al 100%, que en
+  // algunos WebView de TV colapsaba y el video quedaba en una
+  // banda del 60% de la pantalla con negro alrededor.
+  + '<style>html,body{margin:0;padding:0;background:#000;width:100vw;height:100vh;overflow:hidden}iframe{border:0;width:100vw;height:100vh;display:block}</style></head>'
   + '<body><iframe src="'
   + embedUrl
   + '" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="encrypted-media; fullscreen" allowfullscreen></iframe></body></html>';
@@ -96,5 +142,12 @@ export const serviceById = (id: string): ServiceInfo =>
 // Host del embed: el WebView solo deja navegar dentro de este host
 // (ver PlayerView). Nada de abrir el video en el navegador: el
 // video se ve solo dentro de la app y la fuente queda oculta.
-export const embedHost = (service: string): string =>
-  service === UNLIMPLAY ? 'unlimplay.com' : 'api.moviemaster.lat';
+export const embedHost = (service: string): string => {
+  if (service === UNLIMPLAY) {
+    return 'unlimplay.com';
+  }
+  if (service === VIDSRC) {
+    return 'vidsrc.cc';
+  }
+  return 'api.moviemaster.lat';
+};

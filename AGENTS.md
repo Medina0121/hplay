@@ -25,9 +25,8 @@ Run lint and typecheck before declaring any task done.
 
 ## Navigation & Routing
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
+- Esta app NO usa Expo Router: usa **React Navigation** (`@react-navigation/native-stack` + `bottom-tabs`). Las rutas viven en `src/navigation/RootNavigator.tsx` (Tabs: Inicio, Películas, Series, Buscar, Mi Lista; Stack: Detalle, Reproductor, Género, Historial, Ajustes) y las pantallas en `src/screens/`. No crear `src/app/` ni importar de `expo-router`.
+- En TV no hay barra inferior: el menú es una barra lateral propia (`TvSidebar` en RootNavigator) con foco visible.
 
 ## Building with EAS
 
