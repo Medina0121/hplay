@@ -12,8 +12,11 @@ import type {
   FullDetail,
   Genre,
   PageResult,
+  PersonResult,
   TitleItem,
   TitleType,
+  TrailerInfo,
+  TvNextEpisode,
 } from '../types';
 import { getStoredKey, saveStoredKey } from './storage';
 
@@ -142,6 +145,8 @@ export const tmdbFetch = async (
 const detailCache = new Map<string, FullDetail>();
 const relatedCache = new Map<string, TitleItem[]>();
 const episodesCache = new Map<string, EpisodeInfo[]>();
+const videosCache = new Map<string, TrailerInfo | null>();
+const nextEpisodeCache = new Map<number, TvNextEpisode>();
 
 // ---- Ayudas para normalizar datos ----
 export const normalizeItem = (raw: any, type?: TitleType): TitleItem => ({
@@ -341,4 +346,72 @@ export const getSeasonEpisodes = async (
   }));
   episodesCache.set(cacheKey, eps);
   return eps;
+};
+
+// ---- Fase 2 (v1.4.0): vídeos, personas y próximos episodios ----
+
+// Tráiler preferido de YouTube: oficial y tipo Trailer primero; si
+// no hay Trailer, un Teaser (también oficial primero). Con caché en
+// memoria como getRelated. La fase 3 lo usará para el tráiler del
+// héroe en TV; aquí solo se expone el dato.
+export const getVideos = async (type: TitleType, id: number): Promise<TrailerInfo | null> => {
+  const cacheKey = type + ':' + id;
+  const cached = videosCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const base = type === 'tv' ? '/tv/' : '/movie/';
+  const data = await tmdbFetch(base + id + '/videos');
+  const videos: any[] = (data.results || []).filter((v: any) => v.site === 'YouTube' && v.key);
+  const pick =
+    videos.find((v) => v.type === 'Trailer' && v.official) ||
+    videos.find((v) => v.type === 'Trailer') ||
+    videos.find((v) => v.type === 'Teaser' && v.official) ||
+    videos.find((v) => v.type === 'Teaser') ||
+    null;
+  const trailer: TrailerInfo | null = pick
+    ? { key: pick.key, site: pick.site, name: pick.name || 'Tráiler' }
+    : null;
+  videosCache.set(cacheKey, trailer);
+  return trailer;
+};
+
+// Búsqueda de personas (actores/actrices) por nombre: devuelve cada
+// persona con sus títulos conocidos normalizados (solo movie/tv).
+export const searchPerson = async (query: string): Promise<PersonResult[]> => {
+  const data = await tmdbFetch('/search/person', { query, include_adult: 'false' });
+  return (data.results || []).map((p: any) => ({
+    id: p.id,
+    name: p.name || 'Sin nombre',
+    photo: p.profile_path || null,
+    knownFor: ((p.known_for || []) as any[])
+      .filter((k: any) => k.media_type === 'movie' || k.media_type === 'tv')
+      .map((k: any) => normalizeItem(k)),
+  }));
+};
+
+// Próximo episodio de una serie: nombre de la serie + su
+// next_episode_to_air (null si no hay anunciado). Con caché en
+// memoria: la fila de Inicio lo consulta al abrir la app.
+export const getTvNextEpisode = async (id: number): Promise<TvNextEpisode> => {
+  const cached = nextEpisodeCache.get(id);
+  if (cached) {
+    return cached;
+  }
+  const data = await tmdbFetch('/tv/' + id);
+  const next = data.next_episode_to_air;
+  const result: TvNextEpisode = {
+    id: data.id || id,
+    name: data.name || 'Serie',
+    next: next
+      ? {
+          air_date: next.air_date || '',
+          episode_number: next.episode_number,
+          season_number: next.season_number,
+          name: next.name || '',
+        }
+      : null,
+  };
+  nextEpisodeCache.set(id, result);
+  return result;
 };

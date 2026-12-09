@@ -16,6 +16,29 @@ export const HISTORY_STORE_KEY = 'hplay_history';
 export const MY_LIST_STORE_KEY = 'hplay_mylist';
 export const SETTINGS_STORE_KEY = 'hplay_settings';
 export const UNLOCK_STORE_KEY = 'hplay_unlocked';
+// Perfiles por persona (v1.4.0, Fase 1): la lista de perfiles, el
+// perfil activo y la marca de migración. Los datos de cada perfil
+// viven en claves propias (ver helpers de abajo); las claves
+// globales HISTORY/MY_LIST/SETTINGS quedan como respaldo tras la
+// migración y ya no se leen ni se escriben en uso normal.
+export const PROFILES_STORE_KEY = 'hplay_profiles';
+export const ACTIVE_PROFILE_STORE_KEY = 'hplay_active_profile';
+export const PROFILES_MIGRATED_KEY = 'hplay_profiles_migrated';
+// PIN del modo niños (v1.4.0, Fase 1). Es una puerta para niños,
+// no un secreto seguro: va en AsyncStorage en texto plano, igual
+// que el resto de los datos locales de la app.
+export const KIDS_PIN_STORE_KEY = 'hplay_kids_pin';
+// Preferencias de idioma/subtítulos por título (v1.4.0, Fase 1).
+export const TITLE_PREFS_STORE_KEY = 'hplay_title_prefs';
+
+// Claves por perfil: historial, Mi Lista y ajustes de cada persona
+// viven separados; cambiar de perfil nunca borra datos.
+export const historyKeyForProfile = (profileId: string): string =>
+  'hplay_history_' + profileId;
+export const myListKeyForProfile = (profileId: string): string =>
+  'hplay_mylist_' + profileId;
+export const settingsKeyForProfile = (profileId: string): string =>
+  'hplay_settings_' + profileId;
 // Último servidor que funcionó por título (v1.3.0, modo Auto):
 // mapa clave `${type}:${id}:T${season}E${episode}` -> id de servicio.
 export const LAST_GOOD_STORE_KEY = 'hplay_last_good_server';

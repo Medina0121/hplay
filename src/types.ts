@@ -71,6 +71,18 @@ export interface MyListEntry {
 export interface Settings {
   service: string;
   lang: string;
+  // Modo bajo datos (v1.4.0, Fase 1): pósters en w185 en vez de
+  // w342 y sin precargas extra. La fase 3 lo usará también para
+  // desactivar el autoplay de tráilers.
+  lowData: boolean;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  emoji: string;
+  color: string;
+  isKid: boolean;
 }
 
 export interface PlaybackTarget {
@@ -79,4 +91,33 @@ export interface PlaybackTarget {
   episode: number;
   service: string;
   lang: string;
+}
+
+// Tráiler preferido de un título (Fase 2, v1.4.0): solo YouTube.
+export interface TrailerInfo {
+  key: string;
+  site: string;
+  name: string;
+}
+
+// Persona (actor/actriz) con sus títulos conocidos (Fase 2).
+export interface PersonResult {
+  id: number;
+  name: string;
+  photo: string | null;
+  knownFor: TitleItem[];
+}
+
+// Próximo episodio de una serie (Fase 2).
+export interface NextEpisodeInfo {
+  air_date: string;
+  episode_number: number;
+  season_number: number;
+  name: string;
+}
+
+export interface TvNextEpisode {
+  id: number;
+  name: string;
+  next: NextEpisodeInfo | null;
 }

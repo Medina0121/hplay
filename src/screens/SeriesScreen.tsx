@@ -10,14 +10,16 @@ import { colors, screenPad, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { TitleRow } from '../components/TitleRow';
 import { TitleGrid } from '../components/TitleGrid';
-import { getPopularTvPage, getTvGenres } from '../services/tmdb';
+import { getDiscoverPage, getPopularTvPage, getTvGenres } from '../services/tmdb';
+import { FAMILY_GENRE_IDS } from '../services/pinGate';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 export const SeriesScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
-  const { catalog } = useApp();
+  const { catalog, activeProfile } = useApp();
+  const isKid = activeProfile?.isKid ?? false;
   const [genres, setGenres] = useState<Genre[]>([]);
   const [items, setItems] = useState<TitleItem[]>([]);
   const [page, setPage] = useState(0);
@@ -28,12 +30,21 @@ export const SeriesScreen = (): React.JSX.Element => {
   useEffect(() => {
     const load = async (): Promise<void> => {
       try {
-        setGenres(await getTvGenres());
+        const all = await getTvGenres();
+        // Modo niños (Fase 3): solo Animación (16) y Familia (10751).
+        setGenres(isKid ? all.filter((g) => FAMILY_GENRE_IDS.includes(g.id)) : all);
       } catch {
         setGenres([]);
       }
       try {
-        const first = await getPopularTvPage(1);
+        // Modo niños: la cuadrícula también es solo familiar.
+        const first = isKid
+          ? await getDiscoverPage(
+              { with_genres: '16,10751', sort_by: 'popularity.desc' },
+              1,
+              'tv',
+            )
+          : await getPopularTvPage(1);
         setItems(first.items);
         setPage(first.page);
         setTotalPages(first.totalPages);
@@ -42,7 +53,7 @@ export const SeriesScreen = (): React.JSX.Element => {
       }
     };
     load();
-  }, []);
+  }, [isKid]);
 
   const loadMore = useCallback(async (): Promise<void> => {
     if (loadingMore || page >= totalPages) {
@@ -51,7 +62,13 @@ export const SeriesScreen = (): React.JSX.Element => {
     setLoadingMore(true);
     setGridError(null);
     try {
-      const next = await getPopularTvPage(page + 1);
+      const next = isKid
+        ? await getDiscoverPage(
+            { with_genres: '16,10751', sort_by: 'popularity.desc' },
+            page + 1,
+            'tv',
+          )
+        : await getPopularTvPage(page + 1);
       setItems((prev) => [...prev, ...next.items]);
       setPage(next.page);
       setTotalPages(next.totalPages);
@@ -59,7 +76,7 @@ export const SeriesScreen = (): React.JSX.Element => {
       setGridError(e?.message || 'No se pudo cargar más series.');
     }
     setLoadingMore(false);
-  }, [loadingMore, page, totalPages]);
+  }, [loadingMore, page, totalPages, isKid]);
 
   const goToDetail = useCallback(
     (item: TitleItem): void => {

@@ -40,11 +40,21 @@
       ],
       "expo-status-bar",
       "expo-font",
-      "expo-image"
+      "expo-image",
+      "expo-sharing",
+      "expo-video"
     ],
     "scheme": "hplay",
     "slug": "hplay",
     "userInterfaceStyle": "dark",
-    "version": "1.3.0"
+    "version": "1.4.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/REEMPLAZAR-CON-PROJECT-ID",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

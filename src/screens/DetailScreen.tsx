@@ -29,12 +29,18 @@ import { fmtTime } from '../services/history';
 import { LANGS, serviceById } from '../services/players';
 import {
   FALLBACK_TITLES,
+  IMG_W185,
   backdropUrl,
   getDetails,
   getRelated,
   getSeasonEpisodes,
+  getVideos,
   posterUrl,
 } from '../services/tmdb';
+import { getTitlePref } from '../services/titlePrefs';
+import { findArchiveMatch, getArchiveMp4 } from '../services/archive';
+import type { ArchiveFilm } from '../services/archive';
+import { needsPinToPlay, setPendingPinAction } from '../services/pinGate';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Detail'>;
@@ -43,13 +49,19 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
   const isFocused = useIsFocused();
-  const { settings, toggleFav, inMyList, recordPlayback, history } = useApp();
+  const { settings, toggleFav, inMyList, recordPlayback, history, activeProfile } = useApp();
   const { type, id } = route.params;
   const [detail, setDetail] = useState<FullDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [related, setRelated] = useState<TitleItem[]>([]);
   const [relatedLoading, setRelatedLoading] = useState(false);
+  // Cine libre (Fase 3): coincidencia de Archive.org + mp4 directo.
+  // null = sin coincidencia (el botón no se muestra).
+  const [archive, setArchive] = useState<{ film: ArchiveFilm; mp4Url: string } | null>(null);
+  // Tráiler de YouTube (Fase 3): null = sin tráiler (el botón no
+  // se muestra).
+  const [trailerKey, setTrailerKey] = useState<string | null>(null);
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(1);
   const [episodes, setEpisodes] = useState<EpisodeInfo[]>([]);
@@ -65,15 +77,61 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const scrollToPlayerRef = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
     const load = async (): Promise<void> => {
       setLoading(true);
       setLoadError(null);
       setSeason(1);
       setEpisode(1);
       setEpisodes([]);
+      setArchive(null);
+      setTrailerKey(null);
       try {
         const full = await getDetails(type, id);
+        if (cancelled) {
+          return;
+        }
         setDetail(full);
+        // Tráiler (Fase 3) y Cine libre (Fase 3, solo películas):
+        // no bloquean la ficha; si fallan, los botones no salen.
+        getVideos(type, id)
+          .then((trailer) => {
+            if (!cancelled) {
+              setTrailerKey(trailer ? trailer.key : null);
+            }
+          })
+          .catch(() => {
+            // Sin tráiler: el botón no se muestra.
+          });
+        if (full.type === 'movie') {
+          const yearNum = parseInt(full.year || '', 10) || undefined;
+          findArchiveMatch(full.title, yearNum)
+            .then(async (film) => {
+              if (cancelled || !film) {
+                return;
+              }
+              const mp4Url = await getArchiveMp4(film.identifier).catch(() => null);
+              if (!cancelled && mp4Url) {
+                setArchive({ film, mp4Url });
+              }
+            })
+            .catch(() => {
+              // Sin coincidencia: el botón no se muestra.
+            });
+        }
+        // Preferencia guardada de este título (v1.4.0, Fase 1): si
+        // el usuario ya eligió un idioma para este título, se usa
+        // ese en vez del predeterminado. Solo idioma: los
+        // subtítulos los guardará PlayerView en la fase 3 (ver
+        // applyTitlePref en titlePrefs.ts).
+        try {
+          const pref = await getTitlePref(type, id);
+          if (pref && LANGS.some((l) => l.value === pref.lang)) {
+            setLang(pref.lang);
+          }
+        } catch {
+          // Sin preferencia guardada: queda el predeterminado.
+        }
         if (full.type === 'tv' && full.seasons.length > 0) {
           const found = full.seasons.find((s) => s.season_number > 0) || full.seasons[0];
           setSeason(found.season_number);
@@ -104,6 +162,9 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
       setRelatedLoading(false);
     };
     load();
+    return () => {
+      cancelled = true;
+    };
   }, [type, id]);
 
   const changeSeason = useCallback(
@@ -126,7 +187,31 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
     [navigation],
   );
 
-  const play = useCallback((): void => {
+  // Modo niños con PIN (Fase 3): si el perfil activo es de niño y
+  // la ficha NO es familiar, Reproducir exige el PIN antes de
+  // reproducir. La acción queda pendiente (pinGate) y la pantalla
+  // Pin la ejecuta al acertar.
+  const gatePlay = useCallback(
+    (run: () => void): void => {
+      if (!detail) {
+        return;
+      }
+      if (needsPinToPlay(activeProfile?.isKid ?? false, detail.genreIds)) {
+        setPendingPinAction(run);
+        navigation.navigate('Pin', {
+          label:
+            'Para ver "' +
+            detail.title +
+            '" en el perfil de niño, un adulto debe escribir el PIN.',
+        });
+        return;
+      }
+      run();
+    },
+    [detail, activeProfile, navigation],
+  );
+
+  const playInternal = useCallback((): void => {
     if (!detail) {
       return;
     }
@@ -148,13 +233,17 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
     setPlaying(true);
   }, [detail, season, episode, recordPlayback]);
 
+  const play = useCallback((): void => {
+    gatePlay(playInternal);
+  }, [gatePlay, playInternal]);
+
   // En TV, "Reproducir" NO incrusta el video en la ficha: navega a
   // la pantalla Player a pantalla completa (por encima de las
   // pestañas, sin sidebar). El embed se carga al entrar. El
   // reproductor del propio embed sigue pidiendo su toque de play
   // en UnLimPlay (no documenta autoplay); en MovieMaster el
   // autoplay=1 arranca solo.
-  const playTv = useCallback(
+  const playTvInternal = useCallback(
     (fromPosition: number): void => {
       if (!detail) {
         return;
@@ -184,6 +273,13 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
       });
     },
     [detail, season, episode, service, lang, navigation, recordPlayback],
+  );
+
+  const playTv = useCallback(
+    (fromPosition: number): void => {
+      gatePlay(() => playTvInternal(fromPosition));
+    },
+    [gatePlay, playTvInternal],
   );
 
   // Progreso guardado de este título (misma temporada/episodio):
@@ -250,14 +346,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
         {detail ? (
           <>
             <View style={styles.tvRow}>
-              {posterUrl(detail.poster) ? (
+              {posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) ? (
                 <Image
-                  source={{ uri: posterUrl(detail.poster) }}
+                  source={{ uri: posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) }}
                   style={styles.tvPoster}
                   contentFit="cover"
                   cachePolicy="memory-disk"
                   transition={0}
-                  recyclingKey={posterUrl(detail.poster)}
+                  recyclingKey={posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined)}
                 />
               ) : null}
               <View style={styles.tvInfo}>
@@ -327,6 +423,40 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                   <Text style={styles.tvPlayLabel}>Reproducir</Text>
                 </View>
               </TvPressable>
+              {/* Cine libre (Fase 3): solo películas con coincidencia
+              en Archive.org. Sin coincidencia, el botón no sale. */}
+              {archive ? (
+                <TvPressable
+                  style={styles.tvArchiveBtn}
+                  onPress={() =>
+                    navigation.navigate('ArchivePlayer', {
+                      identifier: archive.film.identifier,
+                      title: detail.title,
+                      mp4Url: archive.mp4Url,
+                    })
+                  }>
+                  <View style={styles.btnContent}>
+                    <Ionicons name="film" size={20} color={colors.black} />
+                    <Text style={styles.tvArchiveLabel}>Cine libre · Mejor opción</Text>
+                  </View>
+                </TvPressable>
+              ) : null}
+              {/* Ver tráiler (Fase 3): solo si hay tráiler en TMDB. */}
+              {trailerKey ? (
+                <TvPressable
+                  style={styles.tvGhostBtn}
+                  onPress={() =>
+                    navigation.navigate('Trailer', {
+                      youtubeKey: trailerKey,
+                      title: detail.title,
+                    })
+                  }>
+                  <View style={styles.btnContent}>
+                    <Ionicons name="play-circle" size={20} color={colors.text} />
+                    <Text style={styles.ghostLabel}>Ver tráiler</Text>
+                  </View>
+                </TvPressable>
+              ) : null}
               {resumeEntry ? (
                 <TvPressable style={styles.tvGhostBtn} onPress={() => playTv(resumeEntry.position)}>
                   <View style={styles.btnContent}>
@@ -414,14 +544,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.placeholderInner}>
-            {detail && posterUrl(detail.poster) ? (
+            {detail && posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) ? (
               <Image
-                source={{ uri: posterUrl(detail.poster) }}
+                source={{ uri: posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) }}
                 style={styles.placeholderPoster}
                 contentFit="cover"
                 cachePolicy="memory-disk"
                 transition={0}
-                recyclingKey={posterUrl(detail.poster)}
+                recyclingKey={posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined)}
               />
             ) : null}
           </View>
@@ -445,14 +575,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
         {detail ? (
           <>
             <View style={styles.head}>
-              {posterUrl(detail.poster) ? (
+              {posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) ? (
                 <Image
-                  source={{ uri: posterUrl(detail.poster) }}
+                  source={{ uri: posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) }}
                   style={styles.poster}
                   contentFit="cover"
                   cachePolicy="memory-disk"
                   transition={0}
-                  recyclingKey={posterUrl(detail.poster)}
+                  recyclingKey={posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined)}
                 />
               ) : null}
               <View style={styles.headInfo}>
@@ -523,6 +653,37 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                   <Text style={styles.playLabel}>Reproducir</Text>
                 </View>
               </Pressable>
+              {archive ? (
+                <Pressable
+                  style={styles.archiveBtn}
+                  onPress={() =>
+                    navigation.navigate('ArchivePlayer', {
+                      identifier: archive.film.identifier,
+                      title: detail.title,
+                      mp4Url: archive.mp4Url,
+                    })
+                  }>
+                  <View style={styles.btnContent}>
+                    <Ionicons name="film" size={18} color={colors.black} />
+                    <Text style={styles.archiveLabel}>Cine libre · Mejor opción</Text>
+                  </View>
+                </Pressable>
+              ) : null}
+              {trailerKey ? (
+                <Pressable
+                  style={styles.ghostBtn}
+                  onPress={() =>
+                    navigation.navigate('Trailer', {
+                      youtubeKey: trailerKey,
+                      title: detail.title,
+                    })
+                  }>
+                  <View style={styles.btnContent}>
+                    <Ionicons name="play-circle" size={18} color={colors.text} />
+                    <Text style={styles.ghostLabel}>Ver tráiler</Text>
+                  </View>
+                </Pressable>
+              ) : null}
               <Pressable
                 style={[styles.ghostBtn, inMyList(detail.id, detail.type) && styles.favActive]}
                 onPress={() => toggleFav(detail)}>
@@ -726,6 +887,20 @@ const styles = StyleSheet.create({
     minHeight: 52,
     justifyContent: 'center',
   },
+  // Cine libre (Fase 3): botón destacado en cian, distinto del
+  // Reproducir rojo, para que se vea que es otra fuente.
+  archiveBtn: {
+    backgroundColor: colors.cyan,
+    borderRadius: 10,
+    paddingHorizontal: 22,
+    minHeight: 52,
+    justifyContent: 'center',
+  },
+  archiveLabel: {
+    color: colors.black,
+    fontWeight: '800',
+    fontSize: 16,
+  },
   btnContent: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -815,6 +990,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     minHeight: 64,
     justifyContent: 'center',
+  },
+  tvArchiveBtn: {
+    backgroundColor: colors.cyan,
+    borderRadius: 12,
+    paddingHorizontal: 32,
+    minHeight: 64,
+    justifyContent: 'center',
+  },
+  tvArchiveLabel: {
+    color: colors.black,
+    fontWeight: '800',
+    fontSize: 20,
   },
   tvPlayLabel: {
     color: colors.white,

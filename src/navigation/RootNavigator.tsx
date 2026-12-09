@@ -30,6 +30,10 @@ import { PlayerScreen } from '../screens/PlayerScreen';
 import { GenreScreen } from '../screens/GenreScreen';
 import { HistoryScreen } from '../screens/HistoryScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { TonightScreen } from '../screens/TonightScreen';
+import { ArchivePlayerScreen } from '../screens/ArchivePlayerScreen';
+import { TrailerScreen } from '../screens/TrailerScreen';
+import { PinScreen } from '../screens/PinScreen';
 
 export type RootStackParamList = {
   Tabs: undefined;
@@ -38,6 +42,11 @@ export type RootStackParamList = {
   Genre: { id: number; tipo: TitleType; name: string };
   History: undefined;
   Settings: undefined;
+  Tonight: undefined;
+  // Fase 3 (v1.4.0): Cine libre, tráiler y PIN del modo niños.
+  ArchivePlayer: { identifier: string; title: string; mp4Url?: string };
+  Trailer: { youtubeKey: string; title: string };
+  Pin: { label: string };
 };
 
 export type TabParamList = {
@@ -246,6 +255,18 @@ export const RootNavigator = (): React.JSX.Element => (
         options={({ route }) => ({ title: route.params.name })}
       />
       <Stack.Screen name="History" component={HistoryScreen} options={{ title: 'Historial' }} />
+      <Stack.Screen name="Tonight" component={TonightScreen} options={{ title: 'Qué vemos esta noche' }} />
+      <Stack.Screen
+        name="ArchivePlayer"
+        component={ArchivePlayerScreen}
+        options={{ title: 'Cine libre', headerShown: false }}
+      />
+      <Stack.Screen
+        name="Trailer"
+        component={TrailerScreen}
+        options={{ title: 'Tráiler', headerShown: false }}
+      />
+      <Stack.Screen name="Pin" component={PinScreen} options={{ title: 'PIN de adulto' }} />
       <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Ajustes' }} />
     </Stack.Navigator>
   </NavigationContainer>

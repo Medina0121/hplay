@@ -4,8 +4,10 @@
 import type { MyListEntry, TitleItem } from '../types';
 import { MY_LIST_STORE_KEY, loadJson, saveJson } from './storage';
 
-export const loadMyList = async (): Promise<MyListEntry[]> => {
-  const list = await loadJson<MyListEntry[]>(MY_LIST_STORE_KEY, []);
+export const loadMyList = async (
+  storeKey: string = MY_LIST_STORE_KEY,
+): Promise<MyListEntry[]> => {
+  const list = await loadJson<MyListEntry[]>(storeKey, []);
   return Array.isArray(list) ? list : [];
 };
 
@@ -16,12 +18,13 @@ export const isInMyList = (list: MyListEntry[], id: number, type: string): boole
 // agregado (true) o quitado (false).
 export const toggleMyList = async (
   item: TitleItem,
+  storeKey: string = MY_LIST_STORE_KEY,
 ): Promise<{ list: MyListEntry[]; added: boolean }> => {
-  const list = await loadMyList();
+  const list = await loadMyList(storeKey);
   const idx = list.findIndex((entry) => entry.id === item.id && entry.type === item.type);
   if (idx >= 0) {
     list.splice(idx, 1);
-    await saveJson(MY_LIST_STORE_KEY, list);
+    await saveJson(storeKey, list);
     return { list, added: false };
   }
   list.unshift({
@@ -32,6 +35,6 @@ export const toggleMyList = async (
     year: item.year || '',
     addedAt: new Date().toISOString(),
   });
-  await saveJson(MY_LIST_STORE_KEY, list);
+  await saveJson(storeKey, list);
   return { list, added: true };
 };

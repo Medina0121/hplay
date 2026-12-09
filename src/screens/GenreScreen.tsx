@@ -9,6 +9,8 @@ import type { TitleItem } from '../types';
 import { colors, screenPad, spacing } from '../theme';
 import { TitleGrid } from '../components/TitleGrid';
 import { getByGenrePage } from '../services/tmdb';
+import { FAMILY_GENRE_IDS } from '../services/pinGate';
+import { useApp } from '../state/AppProvider';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Genre'>;
@@ -17,6 +19,11 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 export const GenreScreen = ({ route }: Props): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
   const { id, tipo, name } = route.params;
+  const { activeProfile } = useApp();
+  // Modo niños (Fase 3): la pantalla de Género solo lista
+  // Animación (16) y Familia (10751). Otro género no se carga.
+  const isKid = activeProfile?.isKid ?? false;
+  const blocked = isKid && !FAMILY_GENRE_IDS.includes(id);
   const [items, setItems] = useState<TitleItem[]>([]);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -28,6 +35,12 @@ export const GenreScreen = ({ route }: Props): React.JSX.Element => {
     const load = async (): Promise<void> => {
       setLoading(true);
       setError(null);
+      if (blocked) {
+        setItems([]);
+        setError('Este género no está disponible en el perfil de niño.');
+        setLoading(false);
+        return;
+      }
       try {
         const first = await getByGenrePage(id, 1, tipo);
         setItems(first.items);
@@ -39,7 +52,7 @@ export const GenreScreen = ({ route }: Props): React.JSX.Element => {
       setLoading(false);
     };
     load();
-  }, [id, tipo]);
+  }, [id, tipo, blocked]);
 
   const loadMore = useCallback(async (): Promise<void> => {
     if (loadingMore || page >= totalPages) {

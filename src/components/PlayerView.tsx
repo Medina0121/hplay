@@ -187,12 +187,16 @@ import {
   SERVICES,
 } from '../services/players';
 import {
+  getFailedServersForTitle,
   getLastGoodServer,
+  loadFailedServerMap,
   loadLastGoodMap,
+  markServerFailed,
   saveLastGoodServer,
   titleServerKey,
 } from '../services/servers';
-import type { LastGoodMap } from '../services/servers';
+import type { FailedServerMap, LastGoodMap } from '../services/servers';
+import { applyTitlePref, getTitlePref } from '../services/titlePrefs';
 import { fmtTime } from '../services/history';
 
 // react-native-webview 14.0.1 declara `class WebView<P = undefined> extends
@@ -379,6 +383,9 @@ export const PlayerView = ({
   const [autoNotice, setAutoNotice] = useState<string | null>(null);
   const [allFailed, setAllFailed] = useState(false);
   const [stalled, setStalled] = useState(false);
+  // "No funciona" (v1.4.0, Fase 3): confirmación breve tras marcar
+  // el servicio actual como fallido para este título.
+  const [failedNotice, setFailedNotice] = useState<string | null>(null);
   // Interfaz de TV (v1.3.0): visible al inicio, se oculta sola.
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showIntro, setShowIntro] = useState(true);
@@ -400,6 +407,10 @@ export const PlayerView = ({
   // Servidores ya probados en esta sesión para este título.
   const triedRef = useRef<Set<string>>(new Set([initialService]));
   const lastGoodMapRef = useRef<LastGoodMap>({});
+  // Servidores marcados como fallidos para este título (Fase 3):
+  // el modo Auto los salta y nunca se guardan como último bueno.
+  const failedMapRef = useRef<FailedServerMap>({});
+  const failedRef = useRef<Set<string>>(new Set());
   const initialServiceRef = useRef(initialService);
 
   // Pantalla completa de TV: el WebView llena la pantalla (sin
@@ -491,17 +502,46 @@ export const PlayerView = ({
   // Memoria del último servidor bueno (v1.3.0): al abrir, si hay
   // uno guardado para este título y no es el inicial, se usa ese.
   // Es una promesa, no un setState síncrono en el efecto.
+  // Fase 3: el último bueno NO se usa si está marcado como
+  // fallido para este título, y si el inicial también está marcado
+  // se empieza por el primer servidor no marcado. Además, si la
+  // preferencia guardada de este título dice subtítulos y el
+  // servicio efectivo es MovieMaster, se abre con SUB (el
+  // "subtítulo" es el idioma SUB de MovieMaster: ningún servicio
+  // documenta un parámetro de subtítulos por URL).
   useEffect(() => {
     let cancelled = false;
-    loadLastGoodMap().then((map) => {
+    Promise.all([loadLastGoodMap(), loadFailedServerMap()]).then(([map, failedMap]) => {
       if (cancelled) {
         return;
       }
       lastGoodMapRef.current = map;
-      const last = getLastGoodServer(map, titleServerKey(item, season, episode));
-      if (last && last !== initialServiceRef.current) {
-        triedRef.current = new Set([last]);
-        setService(last);
+      failedMapRef.current = failedMap;
+      const key = titleServerKey(item, season, episode);
+      const failed = getFailedServersForTitle(failedMap, key);
+      failedRef.current = failed;
+      const last = getLastGoodServer(map, key);
+      let effective = initialServiceRef.current;
+      if (last && last !== initialServiceRef.current && !failed.has(last)) {
+        effective = last;
+      } else if (failed.has(effective)) {
+        effective =
+          SERVICES.find((s) => !failed.has(s.id))?.id || initialServiceRef.current;
+      }
+      if (effective !== initialServiceRef.current) {
+        triedRef.current = new Set([effective]);
+        setService(effective);
+      }
+      if (effective === MOVIEMASTER) {
+        getTitlePref(item.type, item.id)
+          .then((pref) => {
+            if (!cancelled && pref && pref.subtitles) {
+              setLang('SUB');
+            }
+          })
+          .catch(() => {
+            // Sin preferencia guardada: queda el idioma inicial.
+          });
       }
     });
     return () => {
@@ -551,20 +591,23 @@ export const PlayerView = ({
     setStalled(false);
     stalledRef.current = false;
     setAutoNotice(notice);
+    setFailedNotice(null);
     setAllFailed(false);
     setService(nextId);
     serviceRef.current = nextId;
   }, []);
 
   // Siguiente servidor no probado en esta sesión (modo Auto).
-  // null = ya se probaron los 3.
+  // null = ya se probaron los 3. Fase 3: también se saltan los
+  // marcados como fallidos para este título.
   const nextUntriedService = useCallback((current: string): string | null => {
     const tried = triedRef.current;
+    const failed = failedRef.current;
     const order = SERVICES.map((s) => s.id);
     const start = order.indexOf(current);
     for (let step = 1; step <= order.length; step += 1) {
       const candidate = order[(start + step) % order.length];
-      if (!tried.has(candidate)) {
+      if (!tried.has(candidate) && !failed.has(candidate)) {
         return candidate;
       }
     }
@@ -632,7 +675,8 @@ export const PlayerView = ({
 
   // Evidencia de que el video arrancó: se guarda el servidor como
   // último bueno para este título y se apagan los temporizadores
-  // de auto-cambio y el aviso del inicio.
+  // de auto-cambio y el aviso del inicio. Fase 3: un servidor
+  // marcado como fallido NUNCA se registra como último bueno.
   const markEvidence = useCallback((): void => {
     if (hasEvidenceRef.current) {
       return;
@@ -643,6 +687,9 @@ export const PlayerView = ({
     setAutoNotice(null);
     const key = titleServerKey(item, season, episode);
     const current = serviceRef.current;
+    if (failedRef.current.has(current)) {
+      return;
+    }
     void saveLastGoodServer(lastGoodMapRef.current, key, current).then((map) => {
       lastGoodMapRef.current = map;
     });
@@ -727,10 +774,26 @@ export const PlayerView = ({
     [handleTime],
   );
 
+  // Cambiar de idioma (Fase 3): se guarda la preferencia de este
+  // título. "Subtítulos" aquí significa idioma SUB de MovieMaster:
+  // ningún servicio documenta un parámetro de subtítulos por URL,
+  // así que esto es memoria de preferencia, no un parámetro del
+  // embed (ver titlePrefs.ts).
+  const changeLang = useCallback(
+    (next: string): void => {
+      setLang(next);
+      void applyTitlePref(item.type, item.id, {
+        lang: next,
+        subtitles: next === 'SUB',
+      });
+    },
+    [item],
+  );
+
   const cycleLang = useCallback((): void => {
     const i = LANGS.findIndex((l) => l.value === lang);
-    setLang(LANGS[(i + 1) % LANGS.length].value);
-  }, [lang]);
+    changeLang(LANGS[(i + 1) % LANGS.length].value);
+  }, [lang, changeLang]);
 
   // Elegir un servidor a mano: pasa a modo manual y detiene el
   // auto-cambio.
@@ -754,13 +817,40 @@ export const PlayerView = ({
   }, []);
 
   // Reintentar tras fallar los 3 servidores: se olvidan los
-  // probados y se empieza de nuevo por el primero.
+  // probados y se empieza de nuevo por el primero no marcado como
+  // fallido (Fase 3).
   const retryAll = useCallback((): void => {
-    triedRef.current = new Set([SERVICES[0].id]);
+    const first =
+      SERVICES.find((s) => !failedRef.current.has(s.id))?.id || SERVICES[0].id;
+    triedRef.current = new Set([first]);
     setAllFailed(false);
     setAutoNotice(null);
-    changeService(SERVICES[0].id, null);
+    changeService(first, null);
   }, [changeService]);
+
+  // "No funciona" (Fase 3): marca el servicio actual como fallido
+  // para este título, 7 días. En modo Auto se cambia solo al
+  // siguiente no probado y no marcado; en manual se queda y el
+  // usuario elige. El aviso se quita al cambiar de servidor.
+  const markCurrentFailed = useCallback((): void => {
+    const key = titleServerKey(item, season, episode);
+    const current = serviceRef.current;
+    const label = serviceById(current).shortLabel;
+    failedRef.current = new Set([...failedRef.current, current]);
+    void markServerFailed(failedMapRef.current, key, current).then((map) => {
+      failedMapRef.current = map;
+    });
+    setFailedNotice(
+      'Marcado: no se probará ' +
+        label +
+        ' en ' +
+        (item.type === 'tv' ? 'este episodio' : 'esta película') +
+        ' por 7 días.',
+    );
+    if (autoModeRef.current) {
+      autoSwitchFrom(current);
+    }
+  }, [item, season, episode, autoSwitchFrom]);
 
   // Carga del embed: en UnLimPlay y VidSrc no hay eventos de
   // progreso, así que que la página cargue sin error se toma como
@@ -876,6 +966,7 @@ export const PlayerView = ({
         {controlsVisible && !allFailed ? (
           <View style={styles.tvFullBottom}>
             {autoNotice ? <Text style={styles.tvAutoNotice}>{autoNotice}</Text> : null}
+            {failedNotice ? <Text style={styles.tvAutoNotice}>{failedNotice}</Text> : null}
             {stalled ? (
               <View style={styles.tvStallRow}>
                 <Ionicons name="warning" size={16} color="#ffcc00" />
@@ -936,6 +1027,12 @@ export const PlayerView = ({
                   <Text style={styles.ghostLabel}>Idioma: {langLabel}</Text>
                 </TvPressable>
               ) : null}
+              <TvPressable style={styles.ghostBtn} onPress={markCurrentFailed}>
+                <View style={styles.btnContent}>
+                  <Ionicons name="thumbs-down" size={18} color={colors.text} />
+                  <Text style={styles.ghostLabel}>No funciona</Text>
+                </View>
+              </TvPressable>
               <TvPressable style={styles.ghostBtn} onPress={closePlayer}>
                 <View style={styles.btnContent}>
                   <Ionicons name="close" size={18} color={colors.text} />
@@ -1008,6 +1105,7 @@ export const PlayerView = ({
           </View>
         ) : null}
         {autoNotice ? <Text style={styles.autoNotice}>{autoNotice}</Text> : null}
+        {failedNotice ? <Text style={styles.autoNotice}>{failedNotice}</Text> : null}
         {allFailed ? (
           <View style={styles.warningRow}>
             <Ionicons name="warning" size={16} color="#ffcc00" />
@@ -1038,7 +1136,7 @@ export const PlayerView = ({
             { value: 'SUB', label: 'Subtitulado' },
           ]}
           selected={lang}
-          onSelect={(v) => setLang(String(v))}
+          onSelect={(v) => changeLang(String(v))}
         />
       </View>
 
@@ -1096,6 +1194,12 @@ export const PlayerView = ({
           style={styles.ghostBtn}
           onPress={() => selectServiceManual(nextServiceId(service))}>
           <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
+        </Pressable>
+        <Pressable style={styles.ghostBtn} onPress={markCurrentFailed}>
+          <View style={styles.btnContent}>
+            <Ionicons name="thumbs-down" size={18} color={colors.text} />
+            <Text style={styles.ghostLabel}>No funciona</Text>
+          </View>
         </Pressable>
         <Pressable style={styles.ghostBtn} onPress={closePlayer}>
           <View style={styles.btnContent}>

@@ -5,19 +5,22 @@
 import type { HistoryEntry } from '../types';
 import { HISTORY_STORE_KEY, loadJson, removeStored, saveJson } from './storage';
 
-export const loadHistory = async (): Promise<HistoryEntry[]> => {
-  const list = await loadJson<HistoryEntry[]>(HISTORY_STORE_KEY, []);
+export const loadHistory = async (storeKey: string = HISTORY_STORE_KEY): Promise<HistoryEntry[]> => {
+  const list = await loadJson<HistoryEntry[]>(storeKey, []);
   return Array.isArray(list) ? list : [];
 };
 
-const saveHistoryList = async (list: HistoryEntry[]): Promise<void> => {
-  await saveJson(HISTORY_STORE_KEY, list);
+const saveHistoryList = async (list: HistoryEntry[], storeKey: string): Promise<void> => {
+  await saveJson(storeKey, list);
 };
 
 // Guarda o actualiza un título al reproducir y al cerrar el video.
 // La lista más reciente queda primero; como máximo 100 entradas.
-export const recordHistory = async (entry: HistoryEntry): Promise<HistoryEntry[]> => {
-  const list = await loadHistory();
+export const recordHistory = async (
+  entry: HistoryEntry,
+  storeKey: string = HISTORY_STORE_KEY,
+): Promise<HistoryEntry[]> => {
+  const list = await loadHistory(storeKey);
   const sameEntry = (h: HistoryEntry): boolean =>
     h.id === entry.id &&
     h.type === entry.type &&
@@ -31,12 +34,14 @@ export const recordHistory = async (entry: HistoryEntry): Promise<HistoryEntry[]
     list.unshift({ ...entry, lastWatched: now });
   }
   const trimmed = list.slice(0, 100);
-  await saveHistoryList(trimmed);
+  await saveHistoryList(trimmed, storeKey);
   return trimmed;
 };
 
-export const clearHistory = async (): Promise<HistoryEntry[]> => {
-  await removeStored(HISTORY_STORE_KEY);
+export const clearHistory = async (
+  storeKey: string = HISTORY_STORE_KEY,
+): Promise<HistoryEntry[]> => {
+  await removeStored(storeKey);
   return [];
 };
 

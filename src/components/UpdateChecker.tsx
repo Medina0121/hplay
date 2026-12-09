@@ -4,6 +4,14 @@
 // descarga va con progreso y la instalación abre el instalador del
 // sistema con el APK descargado.
 //
+// EAS Update (v1.4.0, Fase 3): ANTES que el aviso de GitHub se
+// comprueba si hay una actualización por aire lista. Si la hay, el
+// modal ofrece "Descargar y reiniciar" (fetchUpdateAsync +
+// reloadAsync). Si EAS no está vinculado, checkOtaUpdate devuelve
+// 'not-configured' y se sigue con el aviso de GitHub de siempre,
+// sin errores ni cambios visibles. La comprobación de APK de GitHub
+// NO se toca.
+//
 // En Expo Go (__DEV__) no hace nada: la versión instalada sería la
 // de Expo Go y el instalador no existe ahí. Los módulos nativos
 // (expo-application, expo-intent-launcher) se importan dinámicos con
@@ -18,8 +26,9 @@ import {
   onUpdateCheckRequested,
   type UpdateInfo,
 } from '../services/updates';
+import { checkOtaUpdate, downloadAndApplyOtaUpdate } from '../services/ota';
 
-type ModalMode = 'update' | 'up-to-date' | 'error' | null;
+type ModalMode = 'update' | 'up-to-date' | 'error' | 'ota' | null;
 
 export const UpdateChecker = (): React.JSX.Element | null => {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -27,8 +36,28 @@ export const UpdateChecker = (): React.JSX.Element | null => {
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
+  const [otaBusy, setOtaBusy] = useState(false);
+
+  // ¿Hay una actualización por aire lista? true solo si EAS está
+  // vinculado y hay update. Cualquier fallo es silencio: se sigue
+  // con el aviso de GitHub.
+  const checkOtaFirst = useCallback(async (): Promise<boolean> => {
+    try {
+      if ((await checkOtaUpdate()) === 'available') {
+        setError('');
+        setMode('ota');
+        return true;
+      }
+    } catch {
+      // EAS no disponible: se sigue con GitHub.
+    }
+    return false;
+  }, []);
 
   const runCheck = useCallback(async (manual: boolean): Promise<void> => {
+    if (await checkOtaFirst()) {
+      return;
+    }
     const result = await checkForUpdate();
     if (result.status === 'available') {
       setUpdate(result.info);
@@ -41,7 +70,7 @@ export const UpdateChecker = (): React.JSX.Element | null => {
     if (manual) {
       setMode(result.status === 'up-to-date' ? 'up-to-date' : 'error');
     }
-  }, []);
+  }, [checkOtaFirst]);
 
   useEffect(() => {
     if (__DEV__ || Platform.OS !== 'android') {
@@ -51,6 +80,9 @@ export const UpdateChecker = (): React.JSX.Element | null => {
     // para no disparar el lint de setState en efectos (el trabajo
     // asíncrono vive aquí, no en un callback del componente).
     const autoCheck = async (): Promise<void> => {
+      if (await checkOtaFirst()) {
+        return;
+      }
       const result = await checkForUpdate();
       if (result.status === 'available') {
         setUpdate(result.info);
@@ -60,16 +92,32 @@ export const UpdateChecker = (): React.JSX.Element | null => {
     };
     autoCheck();
     return onUpdateCheckRequested(() => runCheck(true));
-  }, [runCheck]);
+  }, [runCheck, checkOtaFirst]);
 
   const close = useCallback((): void => {
-    if (downloading) {
+    if (downloading || otaBusy) {
       return;
     }
     setMode(null);
     setError('');
     setProgress(0);
-  }, [downloading]);
+  }, [downloading, otaBusy]);
+
+  // Descarga la actualización por aire y reinicia la app para
+  // aplicarla. Si falla, se muestra el error en el mismo modal.
+  const downloadOta = useCallback(async (): Promise<void> => {
+    if (otaBusy) {
+      return;
+    }
+    setOtaBusy(true);
+    setError('');
+    const ok = await downloadAndApplyOtaUpdate();
+    if (!ok) {
+      setOtaBusy(false);
+      setError('No se pudo descargar la actualización. Inténtalo de nuevo más tarde.');
+    }
+    // Si ok, reloadAsync ya reinició la app: no hay nada más que hacer.
+  }, [otaBusy]);
 
   const downloadAndInstall = useCallback(async (): Promise<void> => {
     if (!update || downloading) {
@@ -120,6 +168,33 @@ export const UpdateChecker = (): React.JSX.Element | null => {
     <Modal visible transparent animationType="fade" onRequestClose={close}>
       <View style={styles.overlay}>
         <View style={styles.card}>
+          {mode === 'ota' ? (
+            <>
+              <Text style={styles.title}>Hay una actualización lista</Text>
+              <Text style={styles.text}>
+                Hay una actualización por aire lista. Se descarga y la app se reinicia para
+                aplicarla.
+              </Text>
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+              <View style={styles.actions}>
+                <Pressable
+                  style={[styles.primaryBtn, otaBusy && styles.disabledBtn]}
+                  onPress={downloadOta}
+                  disabled={otaBusy}>
+                  {otaBusy ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <Text style={styles.primaryLabel}>
+                      {error ? 'Reintentar' : 'Descargar y reiniciar'}
+                    </Text>
+                  )}
+                </Pressable>
+                <Pressable style={styles.ghostBtn} onPress={close} disabled={otaBusy}>
+                  <Text style={styles.ghostLabel}>Más tarde</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
           {mode === 'update' && update ? (
             <>
               <Text style={styles.title}>Hay una actualización</Text>

@@ -11,7 +11,7 @@ import { colors, pct, screenPad, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { fmtDate, fmtTime } from '../services/history';
 import { TvPressable } from '../components/TvFocus';
-import { posterUrl } from '../services/tmdb';
+import { posterUrl, IMG_W185 } from '../services/tmdb';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -66,7 +66,7 @@ export const HistoryScreen = (): React.JSX.Element => {
             renderItem={({ item: h }) => {
               const percent =
                 h.duration > 0 ? Math.min(100, Math.round((h.position / h.duration) * 100)) : 0;
-              const uri = posterUrl(h.poster);
+              const uri = posterUrl(h.poster, settings.lowData ? IMG_W185 : undefined);
               return (
                 <TvPressable style={styles.row} onPress={() => resume(h)}>
                   {uri ? (

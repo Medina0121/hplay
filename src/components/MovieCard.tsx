@@ -11,7 +11,8 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { TitleItem } from '../types';
 import { colors, gradientColors, sizes } from '../theme';
-import { posterUrl } from '../services/tmdb';
+import { IMG_W185, posterUrl } from '../services/tmdb';
+import { useApp } from '../state/AppProvider';
 
 interface Props {
   item: TitleItem;
@@ -33,7 +34,14 @@ export const MovieCard = React.memo(({ item, onSelect, rank, width }: Props): Re
   // Si el póster falla (red lenta, TMDB caído), antes quedaba la
   // tarjeta en negro/gris vacía. Ahora se muestra el título.
   const [imgFailed, setImgFailed] = useState(false);
-  const uri = posterUrl(item.poster);
+  // Modo bajo datos (v1.4.0, Fase 1): pósters en w185 en vez de
+  // w342. Se aplica igual en Home (Seguir viendo), Historial, la
+  // ficha de Detalle y el respaldo del héroe: cualquier póster
+  // pasa por posterUrl con el tamaño según settings.lowData. La
+  // fase 3 usará el mismo flag para desactivar el autoplay de
+  // tráilers; los backdrops (w780) no cambian.
+  const { settings } = useApp();
+  const uri = posterUrl(item.poster, settings.lowData ? IMG_W185 : undefined);
   const showImage = Boolean(uri) && !imgFailed;
   return (
     <View

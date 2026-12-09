@@ -25,10 +25,21 @@ import {
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { WebView } from 'react-native-webview';
+import type { WebViewProps } from 'react-native-webview';
 import type { TitleItem } from '../types';
 import { colors, isTV, screenPad, sizes } from '../theme';
-import { backdropUrl, posterUrl } from '../services/tmdb';
+import { backdropUrl, IMG_W185, getVideos, posterUrl } from '../services/tmdb';
+import { useApp } from '../state/AppProvider';
 import { TvPressable } from './TvFocus';
+
+// react-native-webview 14.0.1 declara `class WebView<P = undefined>`,
+// así que en JSX las props colapsan a `never` (ver PlayerView).
+// Mismo cast solo de tipos que en PlayerView.
+const TypedWebView = WebView as unknown as {
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- P={} es intencional: restaura WebViewProps
+  new (props: WebViewProps): WebView<{}>;
+};
 
 interface Props {
   items: TitleItem[];
@@ -39,6 +50,10 @@ interface Props {
 interface SlideProps {
   item: TitleItem;
   width: number;
+  // ¿Es la diapositiva visible ahora? Solo la activa muestra su
+  // tráiler (Fase 3): si las 5 lo cargaran a la vez, la TV se
+  // quedaría sin memoria.
+  active: boolean;
   onPlay: (item: TitleItem) => void;
   onInfo: (item: TitleItem) => void;
 }
@@ -46,11 +61,47 @@ interface SlideProps {
 // Una diapositiva: título y sinopsis SIEMPRE se pintan, cargue o
 // no la imagen. Si el backdrop falla (o no hay), el fondo es un
 // degradado con el póster: nunca una banda negra vacía.
-const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): React.JSX.Element => {
+const HeroSlide = React.memo(({ item, width, active, onPlay, onInfo }: SlideProps): React.JSX.Element => {
   const [imgFailed, setImgFailed] = useState(false);
   const uri = backdropUrl(item.backdrop);
-  const posterUri = posterUrl(item.poster);
+  // Respaldo con póster si el backdrop falla: en modo bajo datos
+  // también va en w185 (ver MovieCard).
+  const { settings } = useApp();
+  const posterUri = posterUrl(item.poster, settings.lowData ? IMG_W185 : undefined);
   const showImage = uri !== '' && !imgFailed;
+
+  // Tráiler del héroe en TV (Fase 3): cuando esta diapositiva es
+  // la visible, se busca su tráiler y se reproduce SILENCIADO en
+  // un WebView pequeño dentro del héroe (autoplay=1&mute=1,
+  // sin controles, en bucle). Sin tráiler, backdrop como antes.
+  // Con modo bajo datos NO hay autoplay: backdrop. El WebView va
+  // con pointerEvents="none": no roba el foco del control remoto
+  // ni tapa los botones (que quedan encima, en el degradado).
+  // `playlist={key}` es necesario para que loop=1 funcione en el
+  // embed de YouTube (documentado por YouTube: el bucle repite la
+  // lista, y con un solo video la lista es él mismo).
+  const [trailerKey, setTrailerKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active || !isTV || settings.lowData) {
+      return undefined;
+    }
+    let cancelled = false;
+    getVideos(item.type, item.id)
+      .then((trailer) => {
+        if (!cancelled) {
+          setTrailerKey(trailer ? trailer.key : null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTrailerKey(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, item.type, item.id, settings.lowData]);
+  const showTrailer = active && isTV && !settings.lowData && trailerKey !== null;
   return (
     // Altura explícita: antes la diapositiva solo tenía ancho y el
     // hijo con flex:1 colapsaba a 0 en TV, así que el carrusel se
@@ -59,7 +110,25 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
     // siempre tienen dónde pintarse.
     <View style={{ width, height: sizes.heroHeight }}>
       <View style={styles.backdrop}>
-        {showImage ? (
+        {showTrailer ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <TypedWebView
+              source={{
+                uri:
+                  'https://www.youtube-nocookie.com/embed/' +
+                  (trailerKey || '') +
+                  '?autoplay=1&mute=1&controls=0&loop=1&playlist=' +
+                  (trailerKey || ''),
+              }}
+              style={StyleSheet.absoluteFill}
+              javaScriptEnabled
+              domStorageEnabled
+              allowsInlineMediaPlayback
+              mediaPlaybackRequiresUserAction={false}
+              scrollEnabled={false}
+            />
+          </View>
+        ) : showImage ? (
           <Image
             source={{ uri }}
             style={StyleSheet.absoluteFill}
@@ -194,10 +263,16 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
   };
 
   const renderSlide = useCallback(
-    ({ item }: { item: TitleItem }): React.JSX.Element => (
-      <HeroSlide item={item} width={width} onPlay={onPlay} onInfo={onInfo} />
+    ({ item, index: slideIndex }: { item: TitleItem; index: number }): React.JSX.Element => (
+      <HeroSlide
+        item={item}
+        width={width}
+        active={slideIndex === index}
+        onPlay={onPlay}
+        onInfo={onInfo}
+      />
     ),
-    [width, onPlay, onInfo],
+    [width, index, onPlay, onInfo],
   );
 
   if (count === 0) {
