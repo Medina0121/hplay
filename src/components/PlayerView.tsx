@@ -5,6 +5,120 @@
 //  - full (layout="full") en la pantalla Player, a la que se llega
 //    desde Inicio (Seguir viendo), Historial y la ficha de TV.
 //
+// v1.5.0 — BARRA DE CONTROLES FUERA DEL VIDEO EN TV:
+// La foto de Toon (8 dic 2026, v1.4.0) mostró el problema que
+// quedaba: nuestros controles de TV, aunque se auto-ocultaban,
+// seguían siendo un OVERLAY sobre el video y tapaban los
+// controles del propio embed: solo se podía dar play, no se
+// podía adelantar ni saltar anuncios, y el foco se perdía. El
+// layout 'full' en TV ya no es un WebView a pantalla completa
+// con overlays: es una COLUMNA — área de video (flex:1, solo
+// el WebView) y, DEBAJO, una barra de controles como fila
+// normal del layout, nunca absoluta sobre el video. El
+// encabezado flotante con Cerrar desaparece (Cerrar vive en la
+// barra). El aviso breve del inicio (título + servidor +
+// advertencia + chip "Continuar desde") vive en la barra, como
+// texto, no como overlay. La línea fina de progreso es una
+// franja de 4 px directamente debajo del video (fila del
+// layout, no absoluta), visible solo con datos reales. Los
+// overlays de "Cargando video…", error y "ningún servidor
+// arrancó" se quedan como estaban: cubren solo el área de
+// video mientras no hay video que ver, con sus botones
+// enfocables.
+//
+// v1.5.0 — FOCO AL WEBVIEW:
+// Cuando la barra está oculta, NINGÚN elemento de H!Play
+// enfocable está en pantalla y el WebView lleva
+// hasTVPreferredFocus, para que flechas/OK/pausa vayan a los
+// controles del propio embed (adelantar, pausar, saltar
+// anuncios). Cuando la barra está visible, su primer botón
+// (Recargar) lleva hasTVPreferredFocus. useTVEventHandler ya
+// NO muestra los controles con cualquier tecla: solo la tecla
+// de menú ('menu') los muestra; las demás teclas se dejan
+// pasar al WebView. Atrás con la barra oculta la muestra;
+// Atrás con la barra visible la OCULTA (vuelve el foco al
+// video) en vez de cerrar; para cerrar está el botón Cerrar
+// de la barra.
+//  LÍMITE HONESTO: que las teclas lleguen de verdad al embed
+//  depende de cada TV box y del WebView, y NO está verificado
+//  en TV real: Toon tiene que probarlo en su TV (flechas y OK
+//  dentro del video con la barra oculta, y la tecla de menú
+//  para recuperar la barra). Si un box se tragara las teclas,
+//  el respaldo sigue siendo Atrás (muestra la barra).
+//
+// v1.5.0 — PODA DE CONTROLES Y SERVIDORES POR PERFIL:
+// En TV se QUITÓ el botón de Idioma del reproductor y en el
+// layout inline se quitó el OptionRow "Idioma (MovieMaster)":
+// el idioma por título se ajusta en la ficha de Detalle y en
+// Ajustes, donde ya está. El estado `lang` se mantiene (viene
+// de initialLang y de la preferencia guardada del título) solo
+// para construir la URL de MovieMaster. Los servidores
+// visibles dependen del perfil activo: adultos ven los 5
+// (MovieMaster, UnLimPlay, VidSrc, VideoAPI, VideoApp), los
+// niños solo los kidSafe (los 3 primeros; VideoAPI y VideoApp
+// quedan fuera por sus anuncios emergentes). Esa lista visible
+// se usa en TODOS lados: botones Servidor en TV, OptionRow de
+// Servidor en inline, orden del modo Auto, primer servidor de
+// reintento y `nextServiceId`. Si el servicio inicial o el
+// último bueno guardado no está en la lista visible, se cae al
+// primer servidor visible (MovieMaster).
+//
+// v1.5.0 — VIDRIFT (Servidor 6) Y SU PROTOCOLO postMessage:
+// VidRift (embed.vidrift.net) es el único embed con protocolo
+// rico, verificado en vivo con The Matrix (TMDB 603) el 8 dic
+// 2026: reproduce de verdad, subtítulos en español, sin audio
+// latino (ver spike-sololatino-cuevana.md §8.4 y §9). Sus eventos
+// llegan al puente como JSON con type 'vidrift:*' y se escuchan
+// SOLO cuando el servicio activo es VidRift:
+//  - vidrift:progress (cada 5 s, currentTime+duration) →
+//    alimenta handleTime como mm:time: progreso real, evidencia
+//    de arranque REAL (no "cargó la página") y guardado de minuto
+//    cada 15 s. El detector de paro (10 s sin progress) también
+//    aplica a VidRift; vidrift:paused lo frena para no avisar de
+//    un paro cuando el usuario pausó a propósito.
+//  - vidrift:resume (seek real): al cargar el embed, si hay
+//    posición guardada (resumePosition > 0), se envía el comando
+//    de resume con ese segundo por injectJavaScript, y se reintenta
+//    una vez si el primer progress sigue lejos del minuto. El
+//    chip "Continuar desde" dice en VidRift "saltando a ese
+//    minuto"; en los demás servidores queda el texto honesto de
+//    que empieza desde el inicio.
+//  - vidrift:ui-visible / ui-hidden: cuando el embed muestra sus
+//    controles, la barra de H!Play se oculta (TV full) para no
+//    duplicar; ui-hidden NO la reabre (la muestran Menú/Atrás
+//    como ya está), para no pelearse con el auto-ocultado de 5 s.
+//  - vidrift:wont-play (con reason) → servidor fallido: en modo
+//    Auto cambia solo al siguiente no probado; en manual muestra
+//    el error con el reason. NO se marca en el mapa de fallos de
+//    7 días (eso es solo para el botón "No funciona" explícito).
+//  - vidrift:ended → guarda el progreso final y muestra la barra;
+//    vidrift:exit → muestra la barra (no cierra solo).
+//  - vidrift:fullscreen (fs=parent) → se ignora: el fullscreen lo
+//    maneja el layout de H!Play. vidrift:state (respuesta a
+//    get-state) → se ignora: H!Play no pide el estado.
+//  - handleLoadEnd NO marca evidencia para VidRift: la evidencia
+//    real llega con el primer vidrift:progress, así el modo Auto
+//    de 15 s funciona con señal real. Para XXIKU y los demás
+//    queda el comportamiento actual ("cargó la página").
+//  DUDA DE FORMATO (resume): la doc del spike (§8.4) nombra el
+//  comando 'vidrift:resume' pero no detalla el campo del segundo
+//  ni si se manda como objeto o como string JSON. Se manda como
+//  objeto { type: 'vidrift:resume', time: <seg>, currentTime:
+//  <seg> } con window.postMessage desde el propio documento del
+//  embed (VidRift carga directo, sin marco: el injectedJavaScript
+//  corre en su página y postear a window dispara su propio
+//  listener). Si en TV real el resume no salta, probar la forma
+//  string JSON o el campo exacto de su doc; mientras tanto el
+//  chip de VidRift promete el salto.
+//  PENDIENTE DE VERIFICAR EN TV REAL: que el resume salte de
+//  verdad al minuto guardado; que ui-visible no pelee con el
+//  auto-ocultado de 5 s; que el progress llegue cada 5 s y el
+//  detector de paro no dé falsos positivos en pausa; que el
+//  reason de wont-play llegue legible. El puente entrega
+//  event.nativeEvent.data como string, pero los eventos de
+//  VidRift pueden llegar como objeto ya parseado o como string
+//  JSON: onMessage maneja ambos con parseo defensivo.
+//
 // v1.2.0 — PANTALLA COMPLETA REAL EN TV:
 // Antes el modo TV "a pantalla completa" seguía siendo un layout
 // en columna: encabezado + marco + barra de progreso + botones
@@ -13,6 +127,8 @@
 // y el encabezado y los controles son un OVERLAY encima del
 // video, no parte del layout: el video ocupa el 100% y los
 // controles flotan sobre él con fondo semitransparente.
+// (v1.5.0: el overlay se quitó; el video ya no ocupa el 100%
+// sino flex:1 con la barra de controles debajo, ver arriba.)
 //
 // v1.2.0 — RENDIMIENTO:
 // Antes cada evento mm:time (varias veces por segundo) hacía
@@ -43,6 +159,9 @@
 //     visibles cierra el reproductor. Sin esto, si el embed se
 //     tragara una tecla, el usuario se quedaría sin forma de
 //     recuperar el menú salvo Atrás.
+//     (v1.5.0: solo la tecla de menú muestra la barra; las demás
+//     van al WebView. Atrás con la barra visible la OCULTA en
+//     vez de cerrar; cerrar es con el botón Cerrar de la barra.)
 //  3. Sin duplicados permanentes: no hay título, línea de
 //     servicio ni advertencia fijos en el overlay. Solo un aviso
 //     breve al inicio (título + servidor + advertencia, y el
@@ -53,30 +172,35 @@
 //     video no había arrancado. Con duration > 0 queda una línea
 //     fina siempre visible abajo aunque los controles estén
 //     ocultos.
+//     (v1.5.0: la línea fina es una fila del layout directamente
+//     debajo del video, no un overlay absoluto.)
 //  LÍMITE HONESTO: useTVEventHandler escucha las teclas a nivel
 //  de la actividad; si el WebView se tragara una tecla en algún
 //  TV box, el respaldo es Atrás (muestra los controles). La
 //  reproducción real en el celular/TV NO está verificada aquí.
 //
 // v1.3.0 — MODO AUTO DE SERVIDORES:
-// Los tres servicios se llaman ahora "Servidor 1/2/3" (son lo
-// mismo de antes: MovieMaster, UnLimPlay, VidSrc). En modo Auto
+// Los servicios se llaman ahora "Servidor 1/2/3/…" (son lo
+// mismo de antes: MovieMaster, UnLimPlay, VidSrc, más VideoAPI
+// y VideoApp en v1.5.0). En modo Auto
 // (por defecto) la app empieza por el último servidor que
 // funcionó para ese título (memoria en AsyncStorage, ver
 // services/servers.ts) y, si un servidor no arranca en 15 s, cambia
-// SOLA al siguiente no probado y avisa. Si se acaban los 3,
+// SOLA al siguiente no probado y avisa. Si se acaban los visibles,
 // muestra el error con botón Recargar. Elegir un servidor a mano
 // pasa a modo manual y detiene el auto-cambio; el botón Auto lo
 // vuelve a activar.
 //  Evidencia de "arrancó": en MovieMaster, el primer mm:time con
-//  currentTime > 0 o duration > 0. En UnLimPlay y VidSrc NO hay
-//  eventos de progreso: que su página cargue sin error se toma
-//  como arranque (señal débil, documentada como tal).
-//  Paro a mitad (solo MovieMaster): si ya reproducía y pasan 10 s
-//  sin mm:time, se avisa con botón "Cambiar de servidor". NO se
-//  cambia solo a mitad: un video en pausa tampoco manda mm:time,
-//  así que no se puede distinguir pausa de congelamiento desde
-//  fuera del embed.
+//  currentTime > 0 o duration > 0; en VidRift, el primer
+//  vidrift:progress. En UnLimPlay y VidSrc NO hay eventos de
+//  progreso: que su página cargue sin error se toma como arranque
+//  (señal débil, documentada como tal).
+//  Paro a mitad (MovieMaster y VidRift): si ya reproducía y pasan
+//  10 s sin mm:time / vidrift:progress, se avisa con botón
+//  "Cambiar de servidor". NO se cambia solo a mitad: un video en
+//  pausa tampoco manda mm:time, así que no se puede distinguir
+//  pausa de congelamiento desde fuera del embed. (En VidRift la
+//  pausa SÍ se distingue: vidrift:paused frena el aviso.)
 //  NO se inventa una lista de servidores internos de cada
 //  servicio: esa lista solo vive dentro de su propio reproductor
 //  y ningún servicio publica una API para sacarla ni para medir
@@ -94,6 +218,8 @@
 // "el reproductor empieza desde el inicio; usa su barra para
 // saltar al minuto". No se inventa ningún parámetro de URL ni se
 // finge que reanuda.
+// (v1.5.0: VidRift es la excepción: vidrift:resume hace seek real
+// al minuto guardado, ver el apartado v1.5.0-VidRift arriba.)
 //
 // v1.3.0 — SIN "ABRIR FUERA DE LA APP":
 // Toon lo pidió: la app existe para ver el contenido dentro de
@@ -133,10 +259,12 @@
 //     es el interruptor de emergencia, no un ajuste normal.
 //  4. mediaPlaybackRequiresUserAction={false}: el autoplay=1 de
 //     MovieMaster funciona con el toque que abrió el reproductor.
-//  5. injectedJavaScript reenvía los eventos mm:time de MovieMaster
-//     al puente (window.ReactNativeWebView.postMessage) para pintar
-//     la barra de progreso y guardar el minuto. Solo reenvía
-//     eventos con type 'mm:time'; no toca nada más de la página.
+//  5. injectedJavaScript reenvía los eventos del embed al puente
+//     (window.ReactNativeWebView.postMessage) para pintar la barra
+//     de progreso y guardar el minuto: 'mm:time' de MovieMaster y
+//     'vidrift:*' de VidRift (progress, paused, ui-visible,
+//     wont-play, ended...). Solo reenvía esos tipos; no toca nada
+//     más de la página.
 //     Corre en el documento principal del WebView: con VidSrc y
 //     UnLimPlay es el propio embed; con MovieMaster es la página
 //     local que lo incrusta (ver punto 6), a la que el iframe le
@@ -179,12 +307,12 @@ import {
   buildEmbedUrl,
   buildFramedEmbedHtml,
   embedHost,
-  LANGS,
   MOVIEMASTER,
+  VIDRIFT,
   needsFramedEmbed,
   nextServiceId,
   serviceById,
-  SERVICES,
+  servicesForProfile,
 } from '../services/players';
 import {
   getFailedServersForTitle,
@@ -196,7 +324,7 @@ import {
   titleServerKey,
 } from '../services/servers';
 import type { FailedServerMap, LastGoodMap } from '../services/servers';
-import { applyTitlePref, getTitlePref } from '../services/titlePrefs';
+import { getTitlePref } from '../services/titlePrefs';
 import { fmtTime } from '../services/history';
 
 // react-native-webview 14.0.1 declara `class WebView<P = undefined> extends
@@ -232,20 +360,37 @@ const STALL_SECONDS = 10;
 // Segundos sin tocar el control antes de ocultar la interfaz de TV.
 const HIDE_CONTROLS_SECONDS = 5;
 
-// Reenvía los eventos de tiempo de MovieMaster al puente nativo.
-// Solo escucha 'message' y solo reenvía type 'mm:time'.
-const MM_TIME_FORWARDER = `
+// Reenvía los eventos del embed al puente nativo.
+//  - MovieMaster: 'mm:time' (tiempo y duración).
+//  - VidRift: cualquier evento 'vidrift:*' (progress, paused,
+//    ui-visible, wont-play, ended...). VidRift carga directo,
+//    sin marco: su página postea a window.parent, que es ella
+//    misma, así que el listener de esta misma ventana lo caza.
+// Los datos pueden venir como objeto o como string JSON: se
+// normalizan a objeto y se reenvían como string JSON al puente.
+// Solo reenvía estos tipos; no toca nada más de la página.
+// Corre en el documento principal del WebView: con VidSrc,
+// UnLimPlay, VidRift y XXIKU es el propio embed; con
+// MovieMaster es la página local que lo incrusta (ver punto 6),
+// a la que el iframe le postea sus eventos como a su padre.
+const EMBED_EVENT_FORWARDER = `
 (() => {
   try {
     window.addEventListener('message', (e) => {
       try {
         var d = e && e.data;
-        if (d && d.type === 'mm:time') {
+        if (typeof d === 'string') {
+          try { d = JSON.parse(d); } catch (err) { return; }
+        }
+        if (!d || typeof d !== 'object') { return; }
+        if (d.type === 'mm:time') {
           window.ReactNativeWebView.postMessage(JSON.stringify({
             type: 'mm:time',
             currentTime: d.currentTime || 0,
             duration: d.duration || 0
           }));
+        } else if (typeof d.type === 'string' && d.type.indexOf('vidrift:') === 0) {
+          window.ReactNativeWebView.postMessage(JSON.stringify(d));
         }
       } catch (err) {}
     });
@@ -253,6 +398,15 @@ const MM_TIME_FORWARDER = `
   return true;
 })();
 `;
+
+// Mensaje de VidRift ya parseado (objeto o string JSON, ver
+// onMessage). Solo se leen los campos que usa H!Play.
+interface VidriftMessage {
+  type?: unknown;
+  currentTime?: unknown;
+  duration?: unknown;
+  reason?: unknown;
+}
 
 interface EmbedWebViewProps {
   source: { html: string } | { uri: string };
@@ -262,13 +416,16 @@ interface EmbedWebViewProps {
   onError: () => void;
   onMessage: (event: { nativeEvent: { data: string } }) => void;
   webRef: React.RefObject<WebView | null>;
+  // v1.5.0: en TV full, true cuando la barra está oculta para que
+  // las teclas vayan a los controles del propio embed.
+  hasTVPreferredFocus?: boolean;
 }
 
 // El WebView, memoizado: solo se re-renderiza si cambia su source
 // o el host permitido. El progreso del video (que cambia cada
 // segundo) ya NO lo re-renderiza: ese era el lag al reproducir.
 const EmbedWebView = React.memo(
-  ({ source, allowedHost, onLoadStart, onLoadEnd, onError, onMessage, webRef }: EmbedWebViewProps): React.JSX.Element => {
+  ({ source, allowedHost, onLoadStart, onLoadEnd, onError, onMessage, webRef, hasTVPreferredFocus }: EmbedWebViewProps): React.JSX.Element => {
     const shouldStartLoad = useCallback(
       (event: { url: string }): boolean => {
         if (!STRICT_NAVIGATION) {
@@ -292,6 +449,7 @@ const EmbedWebView = React.memo(
         ref={webRef}
         source={source}
         style={styles.webview}
+        hasTVPreferredFocus={hasTVPreferredFocus}
         javaScriptEnabled
         domStorageEnabled
         cacheEnabled
@@ -302,7 +460,7 @@ const EmbedWebView = React.memo(
         setSupportMultipleWindows={false}
         mediaPlaybackRequiresUserAction={false}
         onShouldStartLoadWithRequest={shouldStartLoad}
-        injectedJavaScript={MM_TIME_FORWARDER}
+        injectedJavaScript={EMBED_EVENT_FORWARDER}
         onMessage={onMessage}
         onLoadEnd={onLoadEnd}
         onLoadStart={onLoadStart}
@@ -339,8 +497,9 @@ const ProgressBar = React.memo(
 
 ProgressBar.displayName = 'ProgressBar';
 
-// Línea fina de progreso, siempre visible abajo en TV aunque los
-// controles estén ocultos (solo con datos reales, duration > 0).
+// Línea fina de progreso (v1.5.0): franja de 4 px directamente
+// debajo del video, como fila del layout (no absoluta). Solo con
+// datos reales (duration > 0).
 const ThinProgress = React.memo(
   ({ position, duration }: { position: number; duration: number }): React.JSX.Element | null => {
     if (duration <= 0) {
@@ -348,7 +507,7 @@ const ThinProgress = React.memo(
     }
     const percent = Math.min(100, Math.round((position / duration) * 100));
     return (
-      <View style={styles.tvThinProgress} pointerEvents="none">
+      <View style={styles.tvThinStrip} pointerEvents="none">
         <View style={[styles.tvThinFill, { width: pct(percent) }]} />
       </View>
     );
@@ -367,7 +526,7 @@ export const PlayerView = ({
   onClose,
   initialPosition = 0,
 }: PlayerViewProps): React.JSX.Element => {
-  const { recordPlayback } = useApp();
+  const { recordPlayback, activeProfile } = useApp();
   const [service, setService] = useState(initialService);
   const [lang, setLang] = useState(initialLang);
   const [position, setPosition] = useState(0);
@@ -386,6 +545,11 @@ export const PlayerView = ({
   // "No funciona" (v1.4.0, Fase 3): confirmación breve tras marcar
   // el servicio actual como fallido para este título.
   const [failedNotice, setFailedNotice] = useState<string | null>(null);
+  // Detalle del error de carga (v1.5.0, VidRift): el reason de
+  // vidrift:wont-play, si viene. Se muestra bajo el mensaje
+  // genérico de error; se limpia al cambiar de servidor o al
+  // haber evidencia de reproducción.
+  const [loadErrorDetail, setLoadErrorDetail] = useState<string | null>(null);
   // Interfaz de TV (v1.3.0): visible al inicio, se oculta sola.
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showIntro, setShowIntro] = useState(true);
@@ -404,6 +568,13 @@ export const PlayerView = ({
   const controlsVisibleRef = useRef(controlsVisible);
   const stalledRef = useRef(stalled);
   const lastMmTimeRef = useRef(0);
+  // VidRift en pausa (vidrift:paused): el detector de paro no
+  // avisa mientras el video está en pausa a propósito.
+  const vidriftPausedRef = useRef(false);
+  // Veces que se envió el resume a VidRift en este título
+  // (máximo 2: al cargar + un reintento si el primer progress
+  // sigue lejos del minuto guardado).
+  const vidriftResumeSentRef = useRef(0);
   // Servidores ya probados en esta sesión para este título.
   const triedRef = useRef<Set<string>>(new Set([initialService]));
   const lastGoodMapRef = useRef<LastGoodMap>({});
@@ -413,11 +584,29 @@ export const PlayerView = ({
   const failedRef = useRef<Set<string>>(new Set());
   const initialServiceRef = useRef(initialService);
 
-  // Pantalla completa de TV: el WebView llena la pantalla (sin
-  // sidebar ni header encima: Player es pantalla del stack).
-  // El encabezado y los controles son OVERLAY (absolute, encima
-  // del video), no filas del layout: el video ocupa el 100%.
+  // Pantalla completa de TV (v1.5.0): COLUMNA — área de video
+  // (flex:1, solo el WebView) y, debajo, la barra de controles
+  // como fila normal del layout, NUNCA un overlay absoluto sobre
+  // el video. Player es pantalla del stack, sin sidebar ni header
+  // encima.
   const tvFull = layout === 'full' && isTV;
+
+  // Servidores visibles según el perfil activo (v1.5.0): adultos
+  // ven los 5, los niños solo los kidSafe. Esta lista se usa en
+  // TODOS lados (botones Servidor en TV, OptionRow de Servidor
+  // en inline, orden del modo Auto, primer servidor de reintento
+  // y nextServiceId) para que un niño nunca vea ni use VideoAPI
+  // o VideoApp.
+  const isKidProfile = activeProfile?.isKid ?? false;
+  const visibleServices = useMemo(
+    () => servicesForProfile(isKidProfile),
+    [isKidProfile],
+  );
+  // Línea "Servidor 1 · MovieMaster · …" construida desde la
+  // lista visible: en niño son 3, en adulto 5.
+  const serverNamesLine = visibleServices
+    .map((s, i) => 'Servidor ' + (i + 1) + ' · ' + s.shortLabel)
+    .join(' · ');
 
   // Llegar aquí implica que el usuario ya tocó "Reproducir": el
   // embed se construye con autoplay=1 (MovieMaster lo documenta).
@@ -435,11 +624,28 @@ export const PlayerView = ({
   const allowedHost = embedHost(service);
   const title =
     item.title + (item.type === 'tv' ? ' — T' + (season || 1) + ' E' + (episode || 1) : '');
-  const langLabel = (LANGS.find((l) => l.value === lang) || LANGS[0]).label;
+  // Etiqueta del idioma actual, solo para mostrarla junto al
+  // servidor en la barra de TV. El idioma NO se cambia aquí
+  // (v1.5.0): se ajusta en la ficha de Detalle y en Ajustes; el
+  // estado `lang` solo construye la URL de MovieMaster.
+  const langLabel =
+    lang === 'SUB' ? 'Subtitulado' : lang === 'ESP' ? 'Español (España)' : 'Latino';
   // La posición guardada no cambia mientras el reproductor está
   // montado: se lee del prop, no de un ref (el lint prohíbe leer
   // refs durante el render).
   const resumePosition = initialPosition;
+  // Texto del chip "Continuar desde": en VidRift el resume es real
+  // (vidrift:resume con seek), así que el chip dice que salta al
+  // minuto; en los demás servidores el reproductor empieza desde
+  // el inicio y el chip lo dice claro (v1.3.0, honesto). El chip
+  // sigue al servicio ACTIVO: si el usuario cambia de servidor,
+  // el texto cambia con él.
+  const resumeChipText =
+    service === VIDRIFT && resumePosition > 0
+      ? 'Continuar desde ' + fmtTime(resumePosition) + ' — saltando a ese minuto.'
+      : 'Continuar desde ' +
+        fmtTime(resumePosition) +
+        ' — el reproductor empieza desde el inicio; usa su barra para saltar al minuto.';
 
   const saveProgress = useCallback(
     async (pos: number, dur: number): Promise<void> => {
@@ -521,12 +727,27 @@ export const PlayerView = ({
       const failed = getFailedServersForTitle(failedMap, key);
       failedRef.current = failed;
       const last = getLastGoodServer(map, key);
+      // v1.5.0: el servicio efectivo tiene que estar en la lista
+      // visible del perfil (un niño no usa VideoAPI/VideoApp):
+      // si el inicial o el último bueno no están en la lista, se
+      // cae al primer servidor visible (MovieMaster). La lista es
+      // la del montaje: el perfil no cambia con el reproductor
+      // abierto.
+      const visibleIds = new Set(visibleServices.map((s) => s.id));
       let effective = initialServiceRef.current;
-      if (last && last !== initialServiceRef.current && !failed.has(last)) {
+      if (!visibleIds.has(effective)) {
+        effective = visibleServices[0].id;
+      }
+      if (
+        last &&
+        last !== initialServiceRef.current &&
+        !failed.has(last) &&
+        visibleIds.has(last)
+      ) {
         effective = last;
       } else if (failed.has(effective)) {
         effective =
-          SERVICES.find((s) => !failed.has(s.id))?.id || initialServiceRef.current;
+          visibleServices.find((s) => !failed.has(s.id))?.id || visibleServices[0].id;
       }
       if (effective !== initialServiceRef.current) {
         triedRef.current = new Set([effective]);
@@ -592,27 +813,34 @@ export const PlayerView = ({
     stalledRef.current = false;
     setAutoNotice(notice);
     setFailedNotice(null);
+    setLoadErrorDetail(null);
+    vidriftPausedRef.current = false;
+    vidriftResumeSentRef.current = 0;
     setAllFailed(false);
     setService(nextId);
     serviceRef.current = nextId;
   }, []);
 
   // Siguiente servidor no probado en esta sesión (modo Auto).
-  // null = ya se probaron los 3. Fase 3: también se saltan los
-  // marcados como fallidos para este título.
-  const nextUntriedService = useCallback((current: string): string | null => {
-    const tried = triedRef.current;
-    const failed = failedRef.current;
-    const order = SERVICES.map((s) => s.id);
-    const start = order.indexOf(current);
-    for (let step = 1; step <= order.length; step += 1) {
-      const candidate = order[(start + step) % order.length];
-      if (!tried.has(candidate) && !failed.has(candidate)) {
-        return candidate;
+  // null = ya se probaron todos los visibles. Fase 3: también se
+  // saltan los marcados como fallidos para este título. v1.5.0:
+  // el orden es el de la lista visible del perfil.
+  const nextUntriedService = useCallback(
+    (current: string): string | null => {
+      const tried = triedRef.current;
+      const failed = failedRef.current;
+      const order = visibleServices.map((s) => s.id);
+      const start = order.indexOf(current);
+      for (let step = 1; step <= order.length; step += 1) {
+        const candidate = order[(start + step) % order.length];
+        if (!tried.has(candidate) && !failed.has(candidate)) {
+          return candidate;
+        }
       }
-    }
-    return null;
-  }, []);
+      return null;
+    },
+    [visibleServices],
+  );
 
   // El auto-cambio solo: lo usa el temporizador y el error de carga.
   const autoSwitchFrom = useCallback(
@@ -649,16 +877,21 @@ export const PlayerView = ({
     return () => clearTimeout(timer);
   }, [service, autoMode, hasEvidence, allFailed, autoSwitchFrom]);
 
-  // Detector de paro (v1.3.0, solo MovieMaster): si ya reproducía
-  // y pasan 10 s sin mm:time, se avisa con botón para cambiar de
-  // servidor. NO se cambia solo: un video en pausa tampoco manda
-  // mm:time y desde fuera del embed no se distingue pausa de
-  // congelamiento.
+  // Detector de paro (v1.3.0 MovieMaster; v1.5.0 también VidRift):
+  // si ya reproducía y pasan 10 s sin mm:time / vidrift:progress,
+  // se avisa con botón para cambiar de servidor. NO se cambia
+  // solo: un video en pausa tampoco manda mm:time y desde fuera
+  // del embed no se distingue pausa de congelamiento. En VidRift
+  // la pausa SÍ se distingue (vidrift:paused) y frena el aviso.
   useEffect(() => {
-    if (service !== MOVIEMASTER || !hasEvidence) {
+    if ((service !== MOVIEMASTER && service !== VIDRIFT) || !hasEvidence) {
       return undefined;
     }
     const id = setInterval(() => {
+      // VidRift en pausa a propósito: no es un paro.
+      if (vidriftPausedRef.current) {
+        return;
+      }
       if (Date.now() - lastMmTimeRef.current > STALL_SECONDS * 1000) {
         if (!stalledRef.current) {
           stalledRef.current = true;
@@ -678,6 +911,9 @@ export const PlayerView = ({
   // de auto-cambio y el aviso del inicio. Fase 3: un servidor
   // marcado como fallido NUNCA se registra como último bueno.
   const markEvidence = useCallback((): void => {
+    // Si el video arrancó, cualquier detalle de error anterior
+    // (p. ej. el reason de un wont-play) ya no vale.
+    setLoadErrorDetail(null);
     if (hasEvidenceRef.current) {
       return;
     }
@@ -697,8 +933,9 @@ export const PlayerView = ({
 
   // Guarda el minuto cada 15 s de avance (igual que el web).
   // Solo actualiza el estado cuando cambia el segundo entero:
-  // los eventos mm:time llegan varias veces por segundo y cada
-  // setState re-renderizaba todo el reproductor (lag en TV).
+  // los eventos mm:time llegan varias veces por segundo (y
+  // vidrift:progress cada 5 s) y cada setState re-renderizaba
+  // todo el reproductor (lag en TV).
   const handleTime = useCallback(
     (pos: number, dur: number): void => {
       const posSec = Math.floor(pos || 0);
@@ -725,33 +962,45 @@ export const PlayerView = ({
     onClose();
   }, [saveProgress, onClose]);
 
-  // Cualquier tecla del control en TV fullscreen muestra los
-  // controles (useTVEventHandler existe en react-native-tvos
-  // 0.88.1, verificado en node_modules; eventType es string:
-  // 'up'/'down'/'left'/'right'/'select'/'playPause'/...). No se
-  // filtra por tecla: cualquier tecla vale para revelar el menú.
-  // Si el embed se tragara una tecla en algún TV box, el respaldo
-  // es Atrás (ver BackHandler abajo). En celular no llegan eventos
-  // de TV y el manejador no hace nada.
+  // Tecla de menú del control en TV fullscreen: la ÚNICA tecla
+  // que muestra la barra de controles (v1.5.0). Las demás teclas
+  // (flechas, OK, reproducir/pausa) NO se interceptan: se dejan
+  // pasar al WebView para que las usen los controles del propio
+  // embed (adelantar, pausar, saltar anuncios). Antes cualquier
+  // tecla mostraba los controles y el foco se quedaba en H!Play.
+  // useTVEventHandler existe en react-native-tvos 0.88.1,
+  // verificado en node_modules; eventType es string:
+  // 'up'/'down'/'left'/'right'/'select'/'playPause'/'menu'/...).
+  // PENDIENTE: que las teclas lleguen de verdad al embed depende
+  // de cada TV box y no está verificado en TV real (ver el
+  // encabezado, v1.5.0). Si un box se las tragara, el respaldo
+  // es Atrás (muestra la barra, ver BackHandler abajo). En
+  // celular no llegan eventos de TV y el manejador no hace nada.
   useTVEventHandler(
-    useCallback((): void => {
-      if (layout === 'full' && isTV) {
-        setControlsVisible(true);
-      }
-    }, [layout]),
+    useCallback(
+      (evt: { eventType: string }): void => {
+        if (layout === 'full' && isTV && evt.eventType === 'menu') {
+          setControlsVisible(true);
+        }
+      },
+      [layout],
+    ),
   );
 
   // Atrás del sistema (botón Atrás de Android / del control de TV).
-  // Con los controles ocultos, Atrás los muestra primero (así
-  // siempre hay forma de recuperar el menú); con los controles
-  // visibles, cierra el reproductor y guarda el minuto.
+  // v1.5.0, solo TV: Atrás ya NO cierra el reproductor. Con la
+  // barra oculta, Atrás la muestra primero (así siempre hay forma
+  // de recuperar el menú); con la barra visible, Atrás la OCULTA
+  // y el foco vuelve al video. Para cerrar está el botón Cerrar
+  // de la barra. En celular (layout full no TV) Atrás sigue
+  // cerrando y guardando el minuto.
   useEffect(() => {
     if (layout !== 'full') {
       return undefined;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (isTV && !controlsVisibleRef.current) {
-        setControlsVisible(true);
+      if (isTV) {
+        setControlsVisible(!controlsVisibleRef.current);
         return true;
       }
       closePlayer();
@@ -760,40 +1009,149 @@ export const PlayerView = ({
     return () => sub.remove();
   }, [layout, closePlayer]);
 
-  const onMessage = useCallback(
-    (event: { nativeEvent: { data: string } }): void => {
-      try {
-        const data = JSON.parse(event.nativeEvent.data);
-        if (data && data.type === 'mm:time') {
-          handleTime(Number(data.currentTime) || 0, Number(data.duration) || 0);
+  // Envía el comando de resume a VidRift (seek real al segundo
+  // guardado). DUDA DE FORMATO (ver encabezado v1.5.0-VidRift):
+  // la doc del spike (§8.4) nombra 'vidrift:resume' pero no
+  // detalla el campo del segundo ni si va como objeto o como
+  // string JSON. Se manda como objeto con los dos nombres de
+  // campo más probables (time y currentTime, el que usa el propio
+  // evento vidrift:progress), con window.postMessage desde el
+  // propio documento del embed (VidRift carga directo, sin marco:
+  // postear a window dispara su propio listener). Si en TV real
+  // el salto no ocurre, probar la forma string JSON o el campo
+  // exacto de su doc.
+  const sendVidriftResume = useCallback((seconds: number): void => {
+    const payload = JSON.stringify({
+      type: 'vidrift:resume',
+      time: seconds,
+      currentTime: seconds,
+    });
+    webRef.current?.injectJavaScript('window.postMessage(' + payload + ", '*'); true;");
+    vidriftResumeSentRef.current += 1;
+  }, []);
+
+  // Eventos de VidRift (v1.5.0). Solo se llama cuando el servicio
+  // activo es VidRift (ver onMessage). Los mensajes que no son
+  // nuestros ya se filtraron antes.
+  const handleVidriftEvent = useCallback(
+    (type: string, msg: VidriftMessage): void => {
+      switch (type) {
+        case 'vidrift:progress':
+          handleTime(Number(msg.currentTime) || 0, Number(msg.duration) || 0);
+          // Reintento del resume: si el progress sigue lejos del
+          // minuto guardado, el seek no se aplicó (o el formato
+          // no es el que espera); se reenvía una sola vez.
+          if (
+            resumePosition > 0 &&
+            vidriftResumeSentRef.current < 2 &&
+            (Number(msg.currentTime) || 0) < resumePosition - 10
+          ) {
+            sendVidriftResume(resumePosition);
+          }
+          return;
+        case 'vidrift:paused':
+          // En pausa a propósito: el detector de paro no debe avisar.
+          vidriftPausedRef.current = true;
+          if (stalledRef.current) {
+            stalledRef.current = false;
+            setStalled(false);
+          }
+          return;
+        case 'vidrift:unpaused':
+          vidriftPausedRef.current = false;
+          lastMmTimeRef.current = Date.now();
+          return;
+        case 'vidrift:ui-visible':
+          // El embed muestra sus controles: se oculta la barra de
+          // H!Play (solo TV full) para no duplicar. Conservador:
+          // ui-hidden NO la reabre (la muestran Menú/Atrás), para
+          // no pelearse con el auto-ocultado de 5 s.
+          if (tvFull) {
+            setControlsVisible(false);
+          }
+          return;
+        case 'vidrift:ui-hidden':
+          // No reabre la barra: ver ui-visible arriba.
+          return;
+        case 'vidrift:ended':
+          saveProgress(positionRef.current, durationRef.current);
+          if (tvFull) {
+            setControlsVisible(true);
+          }
+          return;
+        case 'vidrift:exit':
+          // Muestra la barra; no cierra solo.
+          if (tvFull) {
+            setControlsVisible(true);
+          }
+          return;
+        case 'vidrift:fullscreen':
+          // fs=parent: el fullscreen lo maneja el layout de
+          // H!Play; se ignora.
+          return;
+        case 'vidrift:wont-play': {
+          const reason =
+            typeof msg.reason === 'string' && msg.reason ? msg.reason : '';
+          if (autoModeRef.current && !hasEvidenceRef.current) {
+            autoSwitchFrom(serviceRef.current);
+          } else {
+            // Manual, o ya había evidencia (fallo a mitad): se
+            // muestra el error con el reason si viene. NO se
+            // marca en el mapa de fallos de 7 días: eso es solo
+            // para el botón "No funciona" explícito.
+            setWebError(true);
+            setLoadErrorDetail(
+              'VidRift no puede reproducir este título' +
+                (reason ? ': ' + reason : '') +
+                '.',
+            );
+            if (tvFull) {
+              setControlsVisible(true);
+            }
+          }
+          return;
         }
-      } catch {
-        // Mensaje que no es nuestro: se ignora.
+        case 'vidrift:state':
+          // Respuesta a get-state; H!Play no pide el estado.
+          return;
+        default:
+          return;
       }
     },
-    [handleTime],
+    [handleTime, sendVidriftResume, resumePosition, saveProgress, autoSwitchFrom, tvFull],
   );
 
-  // Cambiar de idioma (Fase 3): se guarda la preferencia de este
-  // título. "Subtítulos" aquí significa idioma SUB de MovieMaster:
-  // ningún servicio documenta un parámetro de subtítulos por URL,
-  // así que esto es memoria de preferencia, no un parámetro del
-  // embed (ver titlePrefs.ts).
-  const changeLang = useCallback(
-    (next: string): void => {
-      setLang(next);
-      void applyTitlePref(item.type, item.id, {
-        lang: next,
-        subtitles: next === 'SUB',
-      });
+  const onMessage = useCallback(
+    (event: { nativeEvent: { data: string } }): void => {
+      // El puente entrega data como string, pero los eventos de
+      // VidRift pueden llegar como objeto ya parseado o como
+      // string JSON: se manejan ambos con parseo defensivo. Los
+      // mensajes que no son nuestros se ignoran, como antes.
+      const raw: unknown = event.nativeEvent.data;
+      let data: unknown;
+      try {
+        data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch {
+        return;
+      }
+      if (!data || typeof data !== 'object') {
+        return;
+      }
+      const msg = data as VidriftMessage;
+      if (msg.type === 'mm:time') {
+        handleTime(Number(msg.currentTime) || 0, Number(msg.duration) || 0);
+        return;
+      }
+      // VidRift: SOLO cuando el servicio activo es VidRift.
+      if (typeof msg.type === 'string' && msg.type.indexOf('vidrift:') === 0) {
+        if (serviceRef.current !== VIDRIFT) {
+          return;
+        }
+        handleVidriftEvent(msg.type, msg);
+      }
     },
-    [item],
+    [handleTime, handleVidriftEvent],
   );
-
-  const cycleLang = useCallback((): void => {
-    const i = LANGS.findIndex((l) => l.value === lang);
-    changeLang(LANGS[(i + 1) % LANGS.length].value);
-  }, [lang, changeLang]);
 
   // Elegir un servidor a mano: pasa a modo manual y detiene el
   // auto-cambio.
@@ -816,17 +1174,18 @@ export const PlayerView = ({
     autoModeRef.current = true;
   }, []);
 
-  // Reintentar tras fallar los 3 servidores: se olvidan los
-  // probados y se empieza de nuevo por el primero no marcado como
-  // fallido (Fase 3).
+  // Reintentar tras fallar todos los servidores visibles: se
+  // olvidan los probados y se empieza de nuevo por el primero no
+  // marcado como fallido (Fase 3).
   const retryAll = useCallback((): void => {
     const first =
-      SERVICES.find((s) => !failedRef.current.has(s.id))?.id || SERVICES[0].id;
+      visibleServices.find((s) => !failedRef.current.has(s.id))?.id ||
+      visibleServices[0].id;
     triedRef.current = new Set([first]);
     setAllFailed(false);
     setAutoNotice(null);
     changeService(first, null);
-  }, [changeService]);
+  }, [changeService, visibleServices]);
 
   // "No funciona" (Fase 3): marca el servicio actual como fallido
   // para este título, 7 días. En modo Auto se cambia solo al
@@ -852,16 +1211,28 @@ export const PlayerView = ({
     }
   }, [item, season, episode, autoSwitchFrom]);
 
-  // Carga del embed: en UnLimPlay y VidSrc no hay eventos de
-  // progreso, así que que la página cargue sin error se toma como
-  // arranque (señal débil, ver el encabezado). En MovieMaster la
-  // evidencia real llega con el primer mm:time.
+  // Carga del embed: en UnLimPlay, VidSrc, VideoAPI, VideoApp y
+  // XXIKU no hay eventos de progreso, así que que la página cargue
+  // sin error se toma como arranque (señal débil, ver el
+  // encabezado). En MovieMaster la evidencia real llega con el
+  // primer mm:time, y en VidRift con el primer vidrift:progress:
+  // para esos dos NO se marca evidencia al cargar, así el modo
+  // Auto de 15 s funciona con señal real.
   const handleLoadEnd = useCallback((): void => {
     setWebLoading(false);
-    if (serviceRef.current !== MOVIEMASTER) {
+    const current = serviceRef.current;
+    if (current !== MOVIEMASTER && current !== VIDRIFT) {
       markEvidence();
     }
-  }, [markEvidence]);
+    // VidRift + Continuar viendo: el resume es real en este
+    // servidor (vidrift:resume con seek). Se envía al cargar el
+    // embed; si el primer progress sigue lejos del minuto, se
+    // reintenta una vez (ver handleVidriftEvent).
+    if (current === VIDRIFT && resumePosition > 0) {
+      vidriftResumeSentRef.current = 0;
+      sendVidriftResume(resumePosition);
+    }
+  }, [markEvidence, resumePosition, sendVidriftResume]);
 
   // Error de carga: en modo Auto se cambia solo al siguiente
   // servidor no probado; en manual se muestra el error.
@@ -875,7 +1246,11 @@ export const PlayerView = ({
   if (tvFull) {
     return (
       <View style={styles.tvFullContainer}>
-        <View style={styles.tvFullFrame}>
+        {/* Área de video: SOLO el WebView. Los overlays de carga /
+            error / "ningún servidor arrancó" cubren solo esta área
+            mientras no hay video que ver. La barra de controles
+            vive DEBAJO, como fila del layout, nunca encima. */}
+        <View style={styles.tvFullVideo}>
           {webLoading ? (
             <View style={styles.loadingOverlay}>
               <ActivityIndicator color={colors.text} size="large" />
@@ -892,6 +1267,9 @@ export const PlayerView = ({
               <Text style={styles.loadingText}>
                 Este servidor no cargó el video. Prueba con otro servidor.
               </Text>
+              {loadErrorDetail ? (
+                <Text style={styles.loadingText}>{loadErrorDetail}</Text>
+              ) : null}
             </View>
           ) : null}
           {allFailed ? (
@@ -915,56 +1293,49 @@ export const PlayerView = ({
             onError={handleWebError}
             onMessage={onMessage}
             webRef={webRef}
+            // Con la barra oculta el foco es del WebView: las
+            // teclas van a los controles del propio embed. Con la
+            // barra visible el foco lo toma su primer botón
+            // (Recargar). Cuando ningún servidor arrancó, el foco
+            // lo toma el botón Reintentar del overlay, no el
+            // WebView. PENDIENTE de verificar en TV real que las
+            // teclas lleguen de verdad al embed en cada box.
+            hasTVPreferredFocus={!controlsVisible && !allFailed}
           />
         </View>
 
-        {/* Aviso breve del inicio: título + servidor + advertencia.
-            Se va a los 5 s o al haber evidencia de reproducción.
-            pointerEvents none: no roba el foco del control. */}
-        {showIntro && !allFailed ? (
-          <View style={styles.tvIntro} pointerEvents="none">
-            <Text style={styles.tvIntroTitle} numberOfLines={1}>
-              {title}
-            </Text>
-            <Text style={styles.tvIntroLine}>
-              {activeService.label}
-              {service === MOVIEMASTER ? ' · ' + langLabel : ''}
-            </Text>
-            {activeService.warning ? (
-              <Text style={styles.tvIntroWarning}>{activeService.warning}</Text>
-            ) : null}
-            {resumePosition > 0 ? (
-              <Text style={styles.tvIntroResume}>
-                Continuar desde {fmtTime(resumePosition)} — el reproductor empieza desde el
-                inicio; usa su barra para saltar al minuto.
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
+        {/* Línea fina de progreso: franja de 4 px directamente
+            debajo del video, fila del layout (no absoluta).
+            Sin datos reales no pinta nada. */}
+        <ThinProgress position={position} duration={duration} />
 
-        {/* Encabezado flotante: solo el botón de cerrar, sin título
-            duplicado. Solo visible con los controles. */}
+        {/* Barra de controles: fila normal del layout, NUNCA
+            overlay sobre el video. Se monta de nuevo cada vez que
+            aparece, así el primer botón (Recargar) toma el foco
+            con hasTVPreferredFocus. */}
         {controlsVisible && !allFailed ? (
-          <View style={styles.tvFullHeader} pointerEvents="box-none">
-            <View style={styles.tvHeaderSpacer} />
-            <TvPressable style={styles.closeBtn} onPress={closePlayer}>
-              <View style={styles.btnContent}>
-                <Ionicons name="close" size={18} color={colors.white} />
-                <Text style={styles.closeLabel}>Cerrar video</Text>
+          <View style={styles.tvFullBar}>
+            {/* Aviso breve del inicio: título + servidor +
+                advertencia + chip "Continuar desde", como texto
+                en la barra (no overlay). Se va a los 5 s o al
+                haber evidencia de reproducción. */}
+            {showIntro ? (
+              <View style={styles.tvBarIntro}>
+                <Text style={styles.tvBarIntroTitle} numberOfLines={1}>
+                  {title}
+                </Text>
+                <Text style={styles.tvBarIntroLine}>
+                  {activeService.label}
+                  {service === MOVIEMASTER ? ' · ' + langLabel : ''}
+                </Text>
+                {activeService.warning ? (
+                  <Text style={styles.tvBarIntroWarning}>{activeService.warning}</Text>
+                ) : null}
+                {resumePosition > 0 ? (
+                  <Text style={styles.tvBarIntroResume}>{resumeChipText}</Text>
+                ) : null}
               </View>
-            </TvPressable>
-          </View>
-        ) : null}
-
-        {/* Línea fina de progreso siempre visible abajo cuando hay
-            datos reales, aunque los controles estén ocultos. */}
-        {!controlsVisible ? <ThinProgress position={position} duration={duration} /> : null}
-
-        {/* Controles flotantes abajo: solo visibles al pedirlos.
-            Se montan de nuevo cada vez que aparecen, así el primer
-            botón (Recargar) toma el foco con hasTVPreferredFocus. */}
-        {controlsVisible && !allFailed ? (
-          <View style={styles.tvFullBottom}>
+            ) : null}
             {autoNotice ? <Text style={styles.tvAutoNotice}>{autoNotice}</Text> : null}
             {failedNotice ? <Text style={styles.tvAutoNotice}>{failedNotice}</Text> : null}
             {stalled ? (
@@ -978,7 +1349,7 @@ export const PlayerView = ({
                   style={styles.ghostBtn}
                   onPress={() => {
                     triedRef.current.add(serviceRef.current);
-                    selectServiceManual(nextServiceId(serviceRef.current));
+                    selectServiceManual(nextServiceId(serviceRef.current, visibleServices));
                   }}>
                   <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
                 </TvPressable>
@@ -995,7 +1366,7 @@ export const PlayerView = ({
                   <Text style={styles.ghostLabel}>Recargar</Text>
                 </View>
               </TvPressable>
-              {SERVICES.map((s, index) => {
+              {visibleServices.map((s, index) => {
                 const active = s.id === service;
                 return (
                   <TvPressable
@@ -1022,11 +1393,6 @@ export const PlayerView = ({
                   Auto: {autoMode ? 'sí' : 'no'}
                 </Text>
               </TvPressable>
-              {service === MOVIEMASTER ? (
-                <TvPressable style={styles.ghostBtn} onPress={cycleLang}>
-                  <Text style={styles.ghostLabel}>Idioma: {langLabel}</Text>
-                </TvPressable>
-              ) : null}
               <TvPressable style={styles.ghostBtn} onPress={markCurrentFailed}>
                 <View style={styles.btnContent}>
                   <Ionicons name="thumbs-down" size={18} color={colors.text} />
@@ -1040,9 +1406,7 @@ export const PlayerView = ({
                 </View>
               </TvPressable>
             </View>
-            <Text style={styles.tvServerNames}>
-              Servidor 1 · MovieMaster · Servidor 2 · UnLimPlay · Servidor 3 · VidSrc
-            </Text>
+            <Text style={styles.tvServerNames}>{serverNamesLine}</Text>
             <Text style={styles.help}>
               ¿El video no carga, va lento o se congela? Prueba con otro servidor: el contenido
               viene de servicios externos y a veces uno va mal y otro bien.
@@ -1069,16 +1433,13 @@ export const PlayerView = ({
       </View>
 
       {resumePosition > 0 ? (
-        <Text style={styles.resumeChip}>
-          Continuar desde {fmtTime(resumePosition)} — el reproductor empieza desde el inicio;
-          usa su barra para saltar al minuto.
-        </Text>
+        <Text style={styles.resumeChip}>{resumeChipText}</Text>
       ) : null}
 
       <View style={styles.pickers}>
         <OptionRow
           label="Servidor:"
-          options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
+          options={visibleServices.map((s) => ({ value: s.id, label: s.shortLabel }))}
           selected={service}
           onSelect={(v) => selectServiceManual(String(v))}
         />
@@ -1123,21 +1484,11 @@ export const PlayerView = ({
             </Text>
             <Pressable
               style={styles.ghostBtn}
-              onPress={() => selectServiceManual(nextServiceId(service))}>
+              onPress={() => selectServiceManual(nextServiceId(service, visibleServices))}>
               <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
             </Pressable>
           </View>
         ) : null}
-        <OptionRow
-          label="Idioma (MovieMaster):"
-          options={[
-            { value: 'LAT', label: 'Latino' },
-            { value: 'ESP', label: 'Español (España)' },
-            { value: 'SUB', label: 'Subtitulado' },
-          ]}
-          selected={lang}
-          onSelect={(v) => changeLang(String(v))}
-        />
       </View>
 
       <View style={[styles.frameWrap, layout === 'full' ? styles.frameFull : styles.frameInline]}>
@@ -1155,6 +1506,9 @@ export const PlayerView = ({
             <Text style={styles.loadingText}>
               Este servidor no cargó el video. Prueba con otro servidor.
             </Text>
+            {loadErrorDetail ? (
+              <Text style={styles.loadingText}>{loadErrorDetail}</Text>
+            ) : null}
           </View>
         ) : null}
         {allFailed ? (
@@ -1192,7 +1546,7 @@ export const PlayerView = ({
         </Pressable>
         <Pressable
           style={styles.ghostBtn}
-          onPress={() => selectServiceManual(nextServiceId(service))}>
+          onPress={() => selectServiceManual(nextServiceId(service, visibleServices))}>
           <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
         </Pressable>
         <Pressable style={styles.ghostBtn} onPress={markCurrentFailed}>
@@ -1225,61 +1579,52 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: spacing.md,
   },
-  // Pantalla completa de TV: fondo negro, el marco es TODO el
-  // contenedor (absoluteFill) y el video lo llena al 100%.
+  // Pantalla completa de TV (v1.5.0): COLUMNA — el área de video
+  // es flex:1 y la barra de controles es una fila debajo, nunca
+  // un overlay absoluto sobre el video.
   tvFullContainer: {
     flex: 1,
     backgroundColor: colors.black,
   },
-  tvFullFrame: {
-    ...StyleSheet.absoluteFill,
+  tvFullVideo: {
+    flex: 1,
     backgroundColor: colors.black,
   },
-  tvFullHeader: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+  // Barra de controles de TV: fila normal del layout debajo del
+  // video, con fondo negro sólido (antes era un overlay absoluto
+  // semitransparente sobre el video).
+  tvFullBar: {
     paddingHorizontal: screenPad,
-    paddingTop: 20,
-    paddingBottom: 12,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingTop: 12,
+    paddingBottom: 20,
+    backgroundColor: colors.black,
   },
-  tvHeaderSpacer: {
-    flex: 1,
-  },
-  // Aviso breve del inicio (v1.3.0): solo título, servidor y
-  // advertencia. Se va solo a los 5 s o al arrancar el video.
-  tvIntro: {
-    position: 'absolute',
-    top: 76,
-    left: screenPad,
-    right: screenPad,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+  // Aviso breve del inicio (v1.5.0): vive como texto dentro de
+  // la barra, no como overlay sobre el video. Se va solo a los
+  // 5 s o al arrancar el video.
+  tvBarIntro: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
     padding: 12,
     borderRadius: 8,
+    marginBottom: 12,
   },
-  tvIntroTitle: {
+  tvBarIntroTitle: {
     color: colors.text,
     fontWeight: '800',
     fontSize: 18,
   },
-  tvIntroLine: {
+  tvBarIntroLine: {
     color: colors.muted,
     fontSize: 13,
     marginTop: 4,
   },
-  tvIntroWarning: {
+  tvBarIntroWarning: {
     color: '#ffcc00',
     fontSize: 13,
     marginTop: 4,
     lineHeight: 18,
   },
-  tvIntroResume: {
+  tvBarIntroResume: {
     color: colors.text,
     fontSize: 13,
     marginTop: 6,
@@ -1303,29 +1648,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 8,
   },
-  // Línea fina de progreso (v1.3.0): visible siempre abajo en TV
-  // con datos reales, aunque los controles estén ocultos.
-  tvThinProgress: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+  // Línea fina de progreso (v1.5.0): franja de 4 px como fila
+  // del layout directamente debajo del video, no absoluta.
+  tvThinStrip: {
     height: 4,
     backgroundColor: 'rgba(255,255,255,0.25)',
   },
   tvThinFill: {
     height: '100%',
     backgroundColor: colors.red,
-  },
-  tvFullBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: screenPad,
-    paddingTop: 12,
-    paddingBottom: 20,
-    backgroundColor: 'rgba(0,0,0,0.65)',
   },
   header: {
     flexDirection: 'row',

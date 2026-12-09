@@ -7,11 +7,15 @@
 // v1.4.0, Fase 1: perfiles por persona, PIN del modo niños, modo
 // bajo datos y respaldo (exportar/importar). Los ajustes de esta
 // pantalla (servidor, idioma, modo bajo datos) son POR PERFIL.
+//
+// v1.5.0: foco visible en TODA la pantalla para el control remoto
+// (TvPressable en cada botón/fila/chip, anillo en los TextInput,
+// Switches envueltos en TvPressable) y servidores según el perfil
+// activo (en perfil niño no se ofrecen VideoAPI ni VideoApp).
 
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -22,7 +26,8 @@ import {
 import { colors, screenPad, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { OptionRow } from '../components/WatchControls';
-import { LANGS, SERVICES } from '../services/players';
+import { TvPressable, tvFocusRing } from '../components/TvFocus';
+import { LANGS, servicesForProfile } from '../services/players';
 import { getStoredKey } from '../services/storage';
 import { hasEnvKey } from '../services/tmdb';
 import { requestUpdateCheck } from '../services/updates';
@@ -62,6 +67,10 @@ export const SettingsScreen = (): React.JSX.Element => {
   } = useApp();
   const [keyInput, setKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
+
+  // Campo de texto con el foco (TV): el anillo cian se ve al
+  // recibirlo. Un solo estado basta: solo un campo tiene foco.
+  const [focusedField, setFocusedField] = useState<'name' | 'pin' | 'key' | null>(null);
 
   // Muestra si hay llave guardada, sin revelar su valor. La
   // incluida no cambia en toda la sesión: se lee una vez al crear
@@ -197,11 +206,14 @@ export const SettingsScreen = (): React.JSX.Element => {
       <Text style={styles.text}>
         Cada persona tiene su propio historial, Mi Lista y ajustes. Toca un perfil para activarlo.
       </Text>
-      {profiles.map((p) => {
+      {profiles.map((p, index) => {
         const isActive = activeProfile?.id === p.id;
         return (
           <View key={p.id} style={[styles.profileRow, isActive && styles.profileRowActive]}>
-            <Pressable style={styles.profileMain} onPress={() => handleProfilePress(p.id)}>
+            <TvPressable
+              style={styles.profileMain}
+              onPress={() => handleProfilePress(p.id)}
+              hasTVPreferredFocus={index === 0}>
               <Text style={styles.profileEmoji}>{p.emoji}</Text>
               <View style={styles.profileInfo}>
                 <Text style={styles.profileName}>
@@ -214,13 +226,13 @@ export const SettingsScreen = (): React.JSX.Element => {
                 </Text>
               </View>
               <View style={[styles.colorDot, { backgroundColor: p.color }]} />
-            </Pressable>
+            </TvPressable>
             {!isActive ? (
-              <Pressable
+              <TvPressable
                 style={styles.deleteBtn}
                 onPress={() => confirmDeleteProfile(p.id, p.name)}>
                 <Text style={styles.deleteLabel}>Borrar</Text>
-              </Pressable>
+              </TvPressable>
             ) : null}
           </View>
         );
@@ -228,41 +240,49 @@ export const SettingsScreen = (): React.JSX.Element => {
 
       <Text style={styles.subTitle}>Nuevo perfil</Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, tvFocusRing(focusedField === 'name')]}
         value={newName}
         onChangeText={setNewName}
         placeholder="Nombre del perfil"
         placeholderTextColor={colors.muted}
         autoCapitalize="words"
+        hasTVPreferredFocus={profiles.length === 0}
+        onFocus={() => setFocusedField('name')}
+        onBlur={() => setFocusedField(null)}
       />
       <Text style={styles.label}>Emoji:</Text>
       <View style={styles.chipRow}>
         {PROFILE_EMOJIS.map((e) => (
-          <Pressable
+          <TvPressable
             key={e}
             style={[styles.emojiChip, newEmoji === e && styles.chipSelected]}
             onPress={() => setNewEmoji(e)}>
             <Text style={styles.emojiText}>{e}</Text>
-          </Pressable>
+          </TvPressable>
         ))}
       </View>
       <Text style={styles.label}>Color:</Text>
       <View style={styles.chipRow}>
         {PROFILE_COLORS.map((c) => (
-          <Pressable
+          <TvPressable
             key={c}
             style={[styles.colorChip, { backgroundColor: c }, newColor === c && styles.chipSelected]}
-            onPress={() => setNewColor(c)}
-          />
+            onPress={() => setNewColor(c)}>
+            {/* Chip de color sin texto: el círculo es el contenido. */}
+            {null}
+          </TvPressable>
         ))}
       </View>
-      <View style={styles.switchRow}>
+      {/* El Switch no se pulsa bien con el mando: el TvPressable
+      recibe el foco y el OK, y el Switch queda solo como
+      indicador (pointerEvents="none"). */}
+      <TvPressable style={styles.switchRow} onPress={() => setNewIsKid((v) => !v)}>
         <Text style={styles.switchLabel}>Es perfil de niño</Text>
-        <Switch value={newIsKid} onValueChange={setNewIsKid} />
-      </View>
-      <Pressable style={styles.primaryBtn} onPress={saveNewProfile}>
+        <Switch value={newIsKid} pointerEvents="none" />
+      </TvPressable>
+      <TvPressable style={styles.primaryBtn} onPress={saveNewProfile}>
         <Text style={styles.primaryLabel}>Crear perfil</Text>
-      </Pressable>
+      </TvPressable>
 
       <Text style={styles.sectionTitle}>PIN para modo niños</Text>
       {/* HONESTO: el PIN es una puerta para niños, no un secreto
@@ -275,7 +295,7 @@ export const SettingsScreen = (): React.JSX.Element => {
           : 'Sin PIN: configúralo para usar el modo niños.'}
       </Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, tvFocusRing(focusedField === 'pin')]}
         value={pinInput}
         onChangeText={(t) => setPinInput(t.replace(/[^0-9]/g, '').slice(0, 4))}
         placeholder="PIN de 4 dígitos"
@@ -283,15 +303,17 @@ export const SettingsScreen = (): React.JSX.Element => {
         keyboardType="number-pad"
         secureTextEntry
         maxLength={4}
+        onFocus={() => setFocusedField('pin')}
+        onBlur={() => setFocusedField(null)}
       />
       <View style={styles.row}>
-        <Pressable style={styles.primaryBtn} onPress={savePin}>
+        <TvPressable style={styles.primaryBtn} onPress={savePin}>
           <Text style={styles.primaryLabel}>{hasPin ? 'Cambiar PIN' : 'Guardar PIN'}</Text>
-        </Pressable>
+        </TvPressable>
         {hasPin ? (
-          <Pressable style={styles.ghostBtn} onPress={removePin}>
+          <TvPressable style={styles.ghostBtn} onPress={removePin}>
             <Text style={styles.ghostLabel}>Borrar PIN</Text>
-          </Pressable>
+          </TvPressable>
         ) : null}
       </View>
 
@@ -306,7 +328,7 @@ export const SettingsScreen = (): React.JSX.Element => {
         Ajustes → API.
       </Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, tvFocusRing(focusedField === 'key')]}
         value={keyInput}
         onChangeText={setKeyInput}
         placeholder="Pega aquí tu API key de TMDB (v3) o token v4"
@@ -314,18 +336,20 @@ export const SettingsScreen = (): React.JSX.Element => {
         secureTextEntry={!showKey}
         autoCapitalize="none"
         autoCorrect={false}
+        onFocus={() => setFocusedField('key')}
+        onBlur={() => setFocusedField(null)}
       />
       <View style={styles.row}>
-        <Pressable style={styles.primaryBtn} onPress={save}>
+        <TvPressable style={styles.primaryBtn} onPress={save}>
           <Text style={styles.primaryLabel}>Guardar llave</Text>
-        </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={() => setShowKey((v) => !v)}>
+        </TvPressable>
+        <TvPressable style={styles.ghostBtn} onPress={() => setShowKey((v) => !v)}>
           <Text style={styles.ghostLabel}>{showKey ? 'Ocultar' : 'Mostrar'}</Text>
-        </Pressable>
+        </TvPressable>
         {hasStoredKey ? (
-          <Pressable style={styles.ghostBtn} onPress={remove}>
+          <TvPressable style={styles.ghostBtn} onPress={remove}>
             <Text style={styles.ghostLabel}>Borrar llave manual</Text>
-          </Pressable>
+          </TvPressable>
         ) : null}
       </View>
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
@@ -343,19 +367,22 @@ export const SettingsScreen = (): React.JSX.Element => {
           ? 'Actualizaciones por aire: pendiente de vincular con Expo. Sigue los pasos del README para activarlas.'
           : 'Actualizaciones por aire: vinculadas con Expo.'}
       </Text>
-      <Pressable
+      <TvPressable
         style={styles.ghostBtn}
         onPress={() => {
           setNotice('');
           requestUpdateCheck();
         }}>
         <Text style={styles.ghostLabel}>Buscar actualizaciones</Text>
-      </Pressable>
+      </TvPressable>
 
       <Text style={styles.sectionTitle}>Reproductor predeterminado</Text>
       <OptionRow
         label="Servidor:"
-        options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
+        options={servicesForProfile(activeProfile?.isKid ?? false).map((s) => ({
+          value: s.id,
+          label: s.shortLabel,
+        }))}
         selected={settings.service}
         onSelect={(v) => updateSettings({ service: String(v) })}
       />
@@ -365,7 +392,9 @@ export const SettingsScreen = (): React.JSX.Element => {
         selected={settings.lang}
         onSelect={(v) => updateSettings({ lang: String(v) })}
       />
-      <View style={styles.switchRow}>
+      <TvPressable
+        style={styles.switchRow}
+        onPress={() => updateSettings({ lowData: !settings.lowData })}>
         <View style={styles.switchTextWrap}>
           <Text style={styles.switchLabel}>Modo bajo datos</Text>
           <Text style={styles.switchHint}>
@@ -373,18 +402,18 @@ export const SettingsScreen = (): React.JSX.Element => {
             héroe de TV.
           </Text>
         </View>
-        <Switch value={settings.lowData} onValueChange={(v) => updateSettings({ lowData: v })} />
-      </View>
+        <Switch value={settings.lowData} pointerEvents="none" />
+      </TvPressable>
 
       <Text style={styles.sectionTitle}>Datos</Text>
-      <Pressable
+      <TvPressable
         style={styles.ghostBtn}
         onPress={async () => {
           await clearHistory();
           setNotice('Historial borrado.');
         }}>
         <Text style={styles.ghostLabel}>Borrar historial</Text>
-      </Pressable>
+      </TvPressable>
 
       <Text style={styles.sectionTitle}>Respaldo</Text>
       <Text style={styles.text}>
@@ -392,19 +421,20 @@ export const SettingsScreen = (): React.JSX.Element => {
         guardarlo o pasarlo a otro dispositivo. Al importar se reemplazan los datos guardados.
       </Text>
       <View style={styles.row}>
-        <Pressable style={styles.primaryBtn} onPress={doExport}>
+        <TvPressable style={styles.primaryBtn} onPress={doExport}>
           <Text style={styles.primaryLabel}>Exportar respaldo</Text>
-        </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={doImport}>
+        </TvPressable>
+        <TvPressable style={styles.ghostBtn} onPress={doImport}>
           <Text style={styles.ghostLabel}>Importar respaldo</Text>
-        </Pressable>
+        </TvPressable>
       </View>
 
       <Text style={styles.sectionTitle}>Acerca de H!Play</Text>
       <Text style={styles.text}>
         App personal para ver películas y series. Catálogo e imágenes de TMDB. Reproductores:
-        MovieMaster (predeterminado, latino), UnLimPlay (respaldo) y VidSrc (respaldo, no
-        siempre en latino).
+        MovieMaster (predeterminado, latino), UnLimPlay (respaldo), VidSrc (respaldo, no siempre
+        en latino), VideoAPI (respaldo, puede mostrar anuncios emergentes) y VideoApp (respaldo,
+        puede mostrar anuncios emergentes).
       </Text>
       <Text style={styles.text}>
         El video se ve dentro de esta app; si un servidor va lento o se traba, el modo Auto
