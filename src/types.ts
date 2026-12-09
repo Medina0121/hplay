@@ -70,7 +70,23 @@ export interface MyListEntry {
 
 export interface Settings {
   service: string;
+  // Idioma guardado por título / heredado (v1.3.0-1.4.0). La
+  // preferencia de audio del perfil es `audioPref` (v1.6.0);
+  // `lang` se mantiene por compatibilidad con ajustes ya
+  // guardados y con las preferencias por título.
   lang: string;
+  // Preferencia de audio del perfil (v1.6.0): 'LAT' | 'ESP' |
+  // 'SUB'. MovieMaster la usa en su parámetro lang; VidRift la
+  // usa para elegir pista de audio en español por postMessage;
+  // VideoAPI, VideoApp y UnLimPlay no tienen parámetro
+  // documentado para esto: ahí el idioma se elige dentro de su
+  // propio reproductor.
+  audioPref: string;
+  // Calidad preferida del perfil (v1.6.0): '720p' | 'auto'.
+  // Solo VidRift la acepta por postMessage (vidrift:set con
+  // quality '720p' o 'auto'); los demás servicios usan su
+  // calidad adaptativa o su menú interno.
+  qualityPref: string;
   // Modo bajo datos (v1.4.0, Fase 1): pósters en w185 en vez de
   // w342 y sin precargas extra. La fase 3 lo usará también para
   // desactivar el autoplay de tráilers.

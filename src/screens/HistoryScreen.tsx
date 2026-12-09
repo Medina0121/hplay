@@ -36,7 +36,7 @@ export const HistoryScreen = (): React.JSX.Element => {
         season: h.season,
         episode: h.episode,
         service: settings.service,
-        lang: settings.lang,
+        lang: settings.audioPref || settings.lang,
         resumePosition: h.position,
       });
     },

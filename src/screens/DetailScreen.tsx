@@ -38,6 +38,11 @@ import {
   posterUrl,
 } from '../services/tmdb';
 import { getTitlePref } from '../services/titlePrefs';
+import {
+  getFailedServersForTitle,
+  loadFailedServerMap,
+  titleServerKey,
+} from '../services/servers';
 import { findArchiveMatch, getArchiveMp4 } from '../services/archive';
 import type { ArchiveFilm } from '../services/archive';
 import { needsPinToPlay, setPendingPinAction } from '../services/pinGate';
@@ -66,9 +71,35 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const [episode, setEpisode] = useState(1);
   const [episodes, setEpisodes] = useState<EpisodeInfo[]>([]);
   const [service, setService] = useState(settings.service);
-  const [lang, setLang] = useState(settings.lang);
+  // Idioma inicial: la preferencia de audio del perfil (v1.6.0);
+  // la preferencia guardada de este título la puede cambiar
+  // después (ver el efecto de carga).
+  const [lang, setLang] = useState(settings.audioPref || settings.lang);
   const [shared, setShared] = useState(false);
   const [playing, setPlaying] = useState(false);
+  // Servidores marcados "No funciona" para este título (v1.6.0):
+  // puntitos de salud en los selectores de servidor.
+  const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let cancelled = false;
+    loadFailedServerMap()
+      .then((map) => {
+        if (!cancelled) {
+          setFailedIds(
+            getFailedServersForTitle(
+              map,
+              titleServerKey({ type, id } as TitleItem, season, episode),
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // Sin mapa de fallos: todos los puntitos en verde.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [type, id, season, episode]);
   // ScrollView es componente de función en los tipos nuevos de RN:
   // su instancia es ComponentRef<typeof ScrollView>, no ScrollView.
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
@@ -409,12 +440,19 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
               />
             ) : null}
 
-            <WatchControls
-              service={service}
-              lang={lang}
-              onServiceChange={setService}
-              onLangChange={setLang}
-            />
+            {/* Sin duplicado (v1.6.0): con el reproductor inline
+                abierto, los selectores de la ficha se ocultan y
+                quedan solo los del reproductor (los de abajo).
+                Al cerrar el video vuelven a aparecer. */}
+            {!playing ? (
+              <WatchControls
+                service={service}
+                lang={lang}
+                onServiceChange={setService}
+                onLangChange={setLang}
+                failedServices={failedIds}
+              />
+            ) : null}
 
             <View style={styles.tvActions}>
               <TvPressable style={styles.tvPlayBtn} onPress={() => playTv(0)} hasTVPreferredFocus>
@@ -639,12 +677,19 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
               />
             ) : null}
 
-            <WatchControls
-              service={service}
-              lang={lang}
-              onServiceChange={setService}
-              onLangChange={setLang}
-            />
+            {/* Sin duplicado (v1.6.0): con el reproductor inline
+                abierto, los selectores de la ficha se ocultan y
+                quedan solo los del reproductor (los de abajo).
+                Al cerrar el video vuelven a aparecer. */}
+            {!playing ? (
+              <WatchControls
+                service={service}
+                lang={lang}
+                onServiceChange={setService}
+                onLangChange={setLang}
+                failedServices={failedIds}
+              />
+            ) : null}
 
             <View style={styles.actions}>
               <Pressable style={styles.playBtn} onPress={play}>

@@ -1,8 +1,5 @@
-// Pantalla de Ajustes: llave de TMDB (v3 o token v4), servicio e
-// idioma predeterminados, borrar historial y datos de la app.
-// La llave se guarda en SecureStore y NUNCA en un archivo. Si la
-// build trae una llave incluida (variable de entorno), se usa esa
-// cuando no hay una manual; la manual siempre manda.
+// Pantalla de Ajustes: servicio e idioma predeterminados, borrar
+// historial y datos de la app.
 //
 // v1.4.0, Fase 1: perfiles por persona, PIN del modo niños, modo
 // bajo datos y respaldo (exportar/importar). Los ajustes de esta
@@ -12,6 +9,14 @@
 // (TvPressable en cada botón/fila/chip, anillo en los TextInput,
 // Switches envueltos en TvPressable) y servidores según el perfil
 // activo (en perfil niño no se ofrecen VideoAPI ni VideoApp).
+//
+// v1.6.0: se quitó la sección "Llave de TMDB": la app ya trae
+// llave incluida en la build y la entrada manual ya no debe
+// estar aquí. La lectura de una llave manual ya guardada
+// (SecureStore) NO se toca: si alguien guardó una, se sigue
+// usando en silencio. Nuevas preferencias por perfil: audio
+// preferido y calidad preferida. Margen superior con el área
+// segura para que los perfiles no queden pegados al techo.
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -28,10 +33,9 @@ import { useApp } from '../state/AppProvider';
 import { OptionRow } from '../components/WatchControls';
 import { TvPressable, tvFocusRing } from '../components/TvFocus';
 import { LANGS, servicesForProfile } from '../services/players';
-import { getStoredKey } from '../services/storage';
-import { hasEnvKey } from '../services/tmdb';
 import { requestUpdateCheck } from '../services/updates';
 import { isOtaPending } from '../services/ota';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   PROFILE_COLORS,
   PROFILE_EMOJIS,
@@ -50,10 +54,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 export const SettingsScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
   const {
-    keyReady,
     settings,
-    saveKey,
-    deleteKey,
     updateSettings,
     clearHistory,
     notice,
@@ -65,21 +66,15 @@ export const SettingsScreen = (): React.JSX.Element => {
     deleteProfile,
     reloadState,
   } = useApp();
-  const [keyInput, setKeyInput] = useState('');
-  const [showKey, setShowKey] = useState(false);
+  // Margen superior con el área segura (v1.6.0): en celular la
+  // sección de perfiles quedaba pegada al techo y costaba
+  // pulsarla. El encabezado del stack ya está encima; esto añade
+  // el inset del dispositivo + un margen.
+  const insets = useSafeAreaInsets();
 
   // Campo de texto con el foco (TV): el anillo cian se ve al
   // recibirlo. Un solo estado basta: solo un campo tiene foco.
-  const [focusedField, setFocusedField] = useState<'name' | 'pin' | 'key' | null>(null);
-
-  // Muestra si hay llave guardada, sin revelar su valor. La
-  // incluida no cambia en toda la sesión: se lee una vez al crear
-  // el estado, no en un efecto.
-  const [hasStoredKey, setHasStoredKey] = useState(false);
-  const [hasBuiltInKey] = useState(hasEnvKey());
-  useEffect(() => {
-    getStoredKey().then((k) => setHasStoredKey(Boolean(k)));
-  }, [keyReady]);
+  const [focusedField, setFocusedField] = useState<'name' | 'pin' | null>(null);
 
   // ---- Nuevo perfil (formulario) ----
   const [newName, setNewName] = useState('');
@@ -93,18 +88,6 @@ export const SettingsScreen = (): React.JSX.Element => {
   useEffect(() => {
     getKidsPin().then((pin) => setHasPin(pin.length === 4));
   }, []);
-
-  const save = async (): Promise<void> => {
-    await saveKey(keyInput);
-    setKeyInput('');
-    setHasStoredKey(Boolean(keyInput.trim()));
-  };
-
-  const remove = async (): Promise<void> => {
-    await deleteKey();
-    setKeyInput('');
-    setHasStoredKey(false);
-  };
 
   const saveNewProfile = async (): Promise<void> => {
     const name = newName.trim();
@@ -199,7 +182,9 @@ export const SettingsScreen = (): React.JSX.Element => {
   };
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView
+      style={[styles.container, { paddingTop: screenPad + insets.top }]}
+      contentContainerStyle={styles.content}>
       <Text style={styles.title}>Ajustes</Text>
 
       <Text style={styles.sectionTitle}>Perfiles</Text>
@@ -317,41 +302,11 @@ export const SettingsScreen = (): React.JSX.Element => {
         ) : null}
       </View>
 
-      <Text style={styles.sectionTitle}>Llave de TMDB</Text>
-      <Text style={styles.text}>
-        {hasStoredKey
-          ? 'Hay una llave manual guardada en este dispositivo: es la que se usa.'
-          : hasBuiltInKey
-            ? 'Esta versión trae una llave incluida. Puedes poner una manual si prefieres usar otra.'
-            : 'Sin llave, la app muestra un catálogo pequeño de ejemplo.'}{' '}
-        Acepta v3 (api_key) o v4 (token Bearer, empieza por eyJ). Consíguela en themoviedb.org →
-        Ajustes → API.
-      </Text>
-      <TextInput
-        style={[styles.input, tvFocusRing(focusedField === 'key')]}
-        value={keyInput}
-        onChangeText={setKeyInput}
-        placeholder="Pega aquí tu API key de TMDB (v3) o token v4"
-        placeholderTextColor={colors.muted}
-        secureTextEntry={!showKey}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onFocus={() => setFocusedField('key')}
-        onBlur={() => setFocusedField(null)}
-      />
-      <View style={styles.row}>
-        <TvPressable style={styles.primaryBtn} onPress={save}>
-          <Text style={styles.primaryLabel}>Guardar llave</Text>
-        </TvPressable>
-        <TvPressable style={styles.ghostBtn} onPress={() => setShowKey((v) => !v)}>
-          <Text style={styles.ghostLabel}>{showKey ? 'Ocultar' : 'Mostrar'}</Text>
-        </TvPressable>
-        {hasStoredKey ? (
-          <TvPressable style={styles.ghostBtn} onPress={remove}>
-            <Text style={styles.ghostLabel}>Borrar llave manual</Text>
-          </TvPressable>
-        ) : null}
-      </View>
+      {/* v1.6.0: la sección "Llave de TMDB" se quitó: la app ya
+          trae llave incluida en la build. La lectura de una llave
+          manual ya guardada sigue en storage.ts/tmdb.ts y no se
+          toca: si alguien guardó una, se sigue usando en
+          silencio. */}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       <Text style={styles.sectionTitle}>Actualizaciones</Text>
@@ -386,12 +341,33 @@ export const SettingsScreen = (): React.JSX.Element => {
         selected={settings.service}
         onSelect={(v) => updateSettings({ service: String(v) })}
       />
+      {/* Audio y calidad preferidos (v1.6.0, por perfil): el audio
+          se aplica donde se puede (MovieMaster con su parámetro
+          lang; VidRift con la pista en español por postMessage);
+          VideoAPI, VideoApp y UnLimPlay no tienen parámetro
+          documentado y usan su menú interno. La calidad 720p
+          solo la acepta VidRift por postMessage; los demás usan
+          su calidad adaptativa o su menú interno. */}
       <OptionRow
-        label="Idioma (MovieMaster):"
+        label="Audio preferido:"
         options={LANGS.map((l) => ({ value: l.value, label: l.label }))}
-        selected={settings.lang}
-        onSelect={(v) => updateSettings({ lang: String(v) })}
+        selected={settings.audioPref || settings.lang}
+        onSelect={(v) => updateSettings({ audioPref: String(v) })}
       />
+      <OptionRow
+        label="Calidad preferida:"
+        options={[
+          { value: '720p', label: '720p' },
+          { value: 'auto', label: 'Automática' },
+        ]}
+        selected={settings.qualityPref || '720p'}
+        onSelect={(v) => updateSettings({ qualityPref: String(v) })}
+      />
+      <Text style={styles.text}>
+        Si usas un DNS anti-anuncios en el celular, UnLimPlay puede no reproducir: es el único
+        servidor que impide tener activo el DNS o un bloqueador. Los demás servidores siguen
+        funcionando con el DNS activo.
+      </Text>
       <TvPressable
         style={styles.switchRow}
         onPress={() => updateSettings({ lowData: !settings.lowData })}>
@@ -432,16 +408,15 @@ export const SettingsScreen = (): React.JSX.Element => {
       <Text style={styles.sectionTitle}>Acerca de H!Play</Text>
       <Text style={styles.text}>
         App personal para ver películas y series. Catálogo e imágenes de TMDB. Reproductores:
-        MovieMaster (predeterminado, latino), UnLimPlay (respaldo), VidSrc (respaldo, no siempre
-        en latino), VideoAPI (respaldo, puede mostrar anuncios emergentes) y VideoApp (respaldo,
-        puede mostrar anuncios emergentes).
+        MovieMaster (predeterminado, latino), UnLimPlay (respaldo), VideoAPI (respaldo, puede
+        mostrar anuncios emergentes), VideoApp (respaldo, puede mostrar anuncios emergentes) y
+        VidRift (respaldo, subtitulado, con audio en español en muchos títulos).
       </Text>
       <Text style={styles.text}>
         El video se ve dentro de esta app; si un servidor va lento o se traba, el modo Auto
         cambia solo al siguiente, o elígelo desde el reproductor. Si un servidor no carga,
         cambia al siguiente desde el reproductor.
       </Text>
-      <View style={{ height: 32 }} />
     </ScrollView>
   );
 };
@@ -451,6 +426,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.bg,
     padding: screenPad,
+  },
+  // Contenido con aire arriba (v1.6.0): la primera sección
+  // (Perfiles) quedaba pegada al techo en celular. El padding
+  // superior viene del style del ScrollView (screenPad + inset).
+  content: {
+    paddingBottom: 32,
   },
   title: {
     color: colors.text,

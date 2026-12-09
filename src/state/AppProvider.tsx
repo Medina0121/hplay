@@ -128,7 +128,13 @@ export const useApp = (): AppContextValue => {
   return ctx;
 };
 
-const DEFAULT_SETTINGS: Settings = { service: MOVIEMASTER, lang: 'LAT', lowData: false };
+const DEFAULT_SETTINGS: Settings = {
+  service: MOVIEMASTER,
+  lang: 'LAT',
+  audioPref: 'LAT',
+  qualityPref: '720p',
+  lowData: false,
+};
 
 export const AppProvider = ({ children }: { children: ReactNode }): React.JSX.Element => {
   const [keyReady, setKeyReady] = useState(false);

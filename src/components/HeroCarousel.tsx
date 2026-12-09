@@ -222,7 +222,7 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
           <Text style={styles.title}>H!Play</Text>
           <Text style={styles.overview}>
             Busca una película o serie, abre su ficha y mírala en latino con MovieMaster,
-            UnLimPlay, VidSrc, VideoAPI o VideoApp.
+            UnLimPlay, VideoAPI, VideoApp o VidRift.
           </Text>
         </View>
       </View>

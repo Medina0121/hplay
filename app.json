@@ -47,7 +47,7 @@
     "scheme": "hplay",
     "slug": "hplay",
     "userInterfaceStyle": "dark",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },

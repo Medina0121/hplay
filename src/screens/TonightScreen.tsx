@@ -156,7 +156,7 @@ export const TonightScreen = (): React.JSX.Element => {
       season: 1,
       episode: 1,
       service: settings.service,
-      lang: settings.lang,
+      lang: settings.audioPref || settings.lang,
       resumePosition: 0,
     });
   }, [navigation, picked, settings]);

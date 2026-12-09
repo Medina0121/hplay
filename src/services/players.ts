@@ -1,9 +1,11 @@
 // Reproductores de video: constructores de URLs de embed.
-// Siete servicios, sin llaves ni tokens en ninguna URL.
+// Cinco servicios, sin llaves ni tokens en ninguna URL.
 // Port directo de ver-pelicula/src/services/players.js.
 // Docs MovieMaster: https://api.moviemaster.lat/docs
-// VidSrc: formato /v2/embed/movie/{tmdbId} y
-// /v2/embed/tv/{tmdbId}/{season}/{episode} (verificado dic 2026).
+// v1.6.0: se quitaron VidSrc y XXIKU (Toon, 8 dic 2026: VidSrc
+// muchas veces no funciona; XXIKU solo tiene audio en inglés y
+// va con delay). Quedan MovieMaster, UnLimPlay, VideoAPI,
+// VideoApp y VidRift.
 
 import type { TitleItem } from '../types';
 
@@ -13,19 +15,8 @@ export const MOVIEMASTER = 'moviemaster';
 // Servidor 2 · UnLimPlay (respaldo).
 export const UNLIMPLAY = 'unlimplay';
 
-// Servidor 3 · VidSrc (respaldo). Agregado en v1.2.0 porque los
-// dos primeros a veces van lentos o se traban: el contenido no
-// está en H!Play, está en servicios de terceros, así que la única
-// defensa real es tener otro servidor al que cambiar sin salir
-// de la app. VidSrc agrega varias fuentes por título y cambia
-// entre ellas dentro de su propio reproductor. HONESTO: su audio
-// es original con subtítulos en varios idiomas y NO siempre hay
-// pista en latino; si no hay latino, usa SUB dentro de VidSrc o
-// vuelve a MovieMaster. No se promete latino en este servicio.
-export const VIDSRC = 'vidsrc';
-
-// Servidor 4 · VideoAPI (respaldo). Agregado en v1.5.0. Misma
-// empresa que VideoApp (Servidor 5), otro dominio. Probado en
+// Servidor 3 · VideoAPI (respaldo). Agregado en v1.5.0. Misma
+// empresa que VideoApp (Servidor 4), otro dominio. Probado en
 // Google TV por el proyecto TatoCine: 720p, latino. Su
 // reproductor carga un script de anuncios emergentes, así que
 // NO se ofrece en perfiles infantiles hasta verificar sus
@@ -33,39 +24,36 @@ export const VIDSRC = 'vidsrc';
 // §7): patrón exacto por ID de TMDB, con autoplay.
 export const VIDEOAPI = 'videoapi';
 
-// Servidor 5 · VideoApp (respaldo). Misma empresa que VideoAPI,
+// Servidor 4 · VideoApp (respaldo). Misma empresa que VideoAPI,
 // respaldo en otro dominio. Patrón confirmado en el spike
-// (§8.1): mismo patrón por ID de TMDB pero SIN autoplay (en
-// TatoCine no lleva el parámetro). Mismos anuncios emergentes
-// que VideoAPI: tampoco se ofrece en perfiles infantiles.
+// (§8.1): mismo patrón por ID de TMDB. Mismos anuncios
+// emergentes que VideoAPI: tampoco se ofrece en perfiles
+// infantiles. v1.6.0: se le añade autoplay=1 como a VideoAPI,
+// experimental por confirmar en TV real (ver buildEmbedUrl).
 export const VIDEOAPP = 'videoapp';
 
-// Servidor 6 · VidRift (respaldo). Agregado en v1.5.0.
+// Servidor 5 · VidRift (respaldo). Agregado en v1.5.0.
 // Verificado en vivo con The Matrix (TMDB 603) el 2026-12-08:
 // reproduce de verdad, subtítulos en español, sin captcha y
 // sin anuncios visibles. Quirks: al cargar muestra "Loading
 // Hindi" y arranca silenciado: el sonido se activa con el
-// botón Unmute de su propio reproductor. NO tiene audio en
-// latino (solo subtítulos en español). Su doc detalla un
-// postMessage completo (vidrift:progress cada 5 s,
-// vidrift:resume con seek real, vidrift:ui-visible/ui-hidden),
-// que es lo que PlayerView aprovecha para el progreso real y
-// la sincronía de controles (ver spike §8.4). Espejo de
-// reserva: embed.vidrift.in (mismo patrón; si se usara, hay
-// que cambiar el event.origin en PlayerView). Sin anuncios
-// vistos en la prueba en vivo, así que kidSafe: true.
+// botón Unmute de su propio reproductor. El audio en latino NO
+// está garantizado (en The Matrix no había pista en español,
+// pero Toon encontró audio en español en la mayoría de títulos
+// en celular, 8 dic 2026: depende del título y de la fuente).
+// Su doc detalla un postMessage completo (vidrift:progress cada
+// 5 s, vidrift:resume con seek real, vidrift:ui-visible /
+// ui-hidden, vidrift:get-state / vidrift:state,
+// vidrift:set), que es lo que PlayerView aprovecha para el
+// progreso real, la sincronía de controles y el audio/calidad
+// automáticos (ver spike §8.4). Espejo de reserva:
+// embed.vidrift.in (mismo patrón; si se usara, hay que cambiar
+// el event.origin en PlayerView). Sin anuncios vistos en la
+// prueba en vivo, así que kidSafe: true.
 export const VIDRIFT = 'vidrift';
 
-// Servidor 7 · XXIKU (respaldo). Agregado en v1.5.0.
-// Verificado en vivo con The Matrix (TMDB 603) el 2026-12-08:
-// reproduce, subtítulos en español (26 opciones), sin
-// captcha. Arranque algo torpe: los primeros clics en play
-// no lo iniciaron. Muestra un anuncio inicial con "Skip ad":
-// kidSafe: false (anuncio sin verificar). NO tiene audio en
-// latino (solo subtítulos en español). 62 servidores por
-// título; ?best=1 empieza en el más rápido y ?auto=1 salta
-// los que no responden (spike §8.4).
-export const XXIKU = 'xxiku';
+// (v1.6.0: XXIKU se quitó: solo audio en inglés y con delay.
+// Antes era el Servidor 7; ver el historial de git si hace falta.)
 
 export interface ServiceInfo {
   id: string;
@@ -75,8 +63,7 @@ export interface ServiceInfo {
   warning: string | null;
   // true si el servicio es seguro para el perfil niño: sin
   // anuncios sin verificar. VideoAPI y VideoApp llevan false
-  // por sus anuncios emergentes (ver spike §7-8) y XXIKU por
-  // su anuncio inicial con "Skip ad".
+  // por sus anuncios emergentes (ver spike §7-8).
   kidSafe: boolean;
 }
 
@@ -99,17 +86,8 @@ export const SERVICES: ServiceInfo[] = [
     kidSafe: true,
   },
   {
-    id: VIDSRC,
-    label: 'Servidor 3 · VidSrc',
-    shortLabel: 'VidSrc',
-    note: 'Respaldo · Varios servidores por título',
-    warning:
-      'VidSrc no siempre tiene audio en latino: su audio suele ser original con subtítulos. Si no hay latino, cambia el idioma dentro de su reproductor o vuelve a MovieMaster.',
-    kidSafe: true,
-  },
-  {
     id: VIDEOAPI,
-    label: 'Servidor 4 · VideoAPI',
+    label: 'Servidor 3 · VideoAPI',
     shortLabel: 'VideoAPI',
     note: 'Latino · Respaldo',
     warning:
@@ -118,38 +96,30 @@ export const SERVICES: ServiceInfo[] = [
   },
   {
     id: VIDEOAPP,
-    label: 'Servidor 5 · VideoApp',
+    label: 'Servidor 4 · VideoApp',
     shortLabel: 'VideoApp',
     note: 'Latino · Respaldo',
     warning:
       'VideoApp puede mostrar anuncios emergentes antes del video; si molestan, cambia de servidor.',
     kidSafe: false,
   },
+  // (v1.6.0: antes estaba XXIKU como Servidor 7; se quitó el
+  // 8 dic 2026: solo audio en inglés y con delay.)
   {
     id: VIDRIFT,
-    label: 'Servidor 6 · VidRift',
+    label: 'Servidor 5 · VidRift',
     shortLabel: 'VidRift',
     note: 'Subtitulado · Progreso real',
     warning:
-      'VidRift no tiene audio en latino (solo subtítulos en español); arranca silenciado, activa el sonido con el botón Unmute de su propio reproductor.',
+      'VidRift no tiene audio en latino garantizado (en algunos títulos sí hay pista en español); arranca silenciado, activa el sonido con el botón Unmute de su propio reproductor.',
     kidSafe: true,
-  },
-  {
-    id: XXIKU,
-    label: 'Servidor 7 · XXIKU',
-    shortLabel: 'XXIKU',
-    note: 'Subtitulado · Respaldo',
-    warning:
-      'XXIKU no tiene audio en latino (solo subtítulos en español) y muestra un anuncio inicial con "Skip ad".',
-    kidSafe: false,
   },
 ];
 
-// Servicios que puede usar un perfil: adultos ven los 7, los
-// niños solo los kidSafe (MovieMaster, UnLimPlay, VidSrc y
-// VidRift). VideoAPI y VideoApp quedan fuera del perfil niño
-// por sus anuncios emergentes sin verificar, y XXIKU por su
-// anuncio inicial.
+// Servicios que puede usar un perfil: adultos ven los 5, los
+// niños solo los kidSafe (MovieMaster, UnLimPlay y VidRift).
+// VideoAPI y VideoApp quedan fuera del perfil niño por sus
+// anuncios emergentes sin verificar.
 export const servicesForProfile = (isKid: boolean): ServiceInfo[] =>
   isKid ? SERVICES.filter((s) => s.kidSafe) : SERVICES;
 
@@ -183,14 +153,6 @@ export const buildEmbedUrl = (
       ? 'https://unlimplay.com/f/embed/tv/' + id + '/' + (season || 1) + '/' + (episode || 1)
       : 'https://unlimplay.com/f/embed/movie/' + id;
   }
-  if (service === VIDSRC) {
-    // VidSrc no documenta autoplay ni idioma por URL: no se
-    // inventan parámetros. Su reproductor trae su propio botón
-    // de play y su selector de servidor/idioma dentro.
-    return item.type === 'tv'
-      ? 'https://vidsrc.cc/v2/embed/tv/' + id + '/' + (season || 1) + '/' + (episode || 1)
-      : 'https://vidsrc.cc/v2/embed/movie/' + id;
-  }
   if (service === VIDEOAPI) {
     // VideoAPI: patrón confirmado en el spike §7 por ID de
     // TMDB, con autoplay=1 (como MovieMaster). Latino.
@@ -199,11 +161,15 @@ export const buildEmbedUrl = (
       : 'https://videoapi.la/e/movie/' + id + '?autoplay=1';
   }
   if (service === VIDEOAPP) {
-    // VideoApp: mismo patrón que VideoAPI pero SIN autoplay
-    // (en TatoCine no lleva el parámetro, spike §8.1).
+    // VideoApp: mismo patrón que VideoAPI (misma empresa,
+    // spike §8.1). v1.6.0: se le añade autoplay=1 igual que a
+    // VideoAPI, EXPERIMENTAL por confirmar en TV real: en
+    // TatoCine no lleva el parámetro y su reproductor podría
+    // ignorarlo (entonces no rompe nada, solo no arranca solo)
+    // o respetarlo (arranca solo como VideoAPI).
     return item.type === 'tv'
-      ? 'https://videoapp.zip/e/tv/' + id + '/' + (season || 1) + '/' + (episode || 1)
-      : 'https://videoapp.zip/e/movie/' + id;
+      ? 'https://videoapp.zip/e/tv/' + id + '/' + (season || 1) + '/' + (episode || 1) + '?autoplay=1'
+      : 'https://videoapp.zip/e/movie/' + id + '?autoplay=1';
   }
   if (service === VIDRIFT) {
     // VidRift: patrón confirmado en vivo con The Matrix (TMDB
@@ -213,19 +179,16 @@ export const buildEmbedUrl = (
     // que avisa a la página. hide=server,cast,pip NO se usa:
     // escondería el selector de servidor, el cast y el PiP,
     // controles que el usuario sí necesita.
+    // Autoplay (v1.6.0): la doc de VidRift dice que por defecto
+    // ya hace autoplay silenciado y el sonido entra con la
+    // primera interacción; NO se le pasa autoplay=0 y no hay
+    // parámetro de autoplay con sonido, así que no se inventa
+    // ninguno. En TV puede arrancar silenciado y necesitar un
+    // toque/OK para el sonido (ver PlayerView).
     const params = '?sub=es&uiScale=1.5&exit=1';
     return item.type === 'tv'
       ? 'https://embed.vidrift.net/embed/tv/' + id + '/' + (season || 1) + '/' + (episode || 1) + params
       : 'https://embed.vidrift.net/embed/movie/' + id + params;
-  }
-  if (service === XXIKU) {
-    // XXIKU: patrón confirmado en vivo con The Matrix (TMDB
-    // 603) el 2026-12-08 (spike §8.4). ?best=1 empieza en el
-    // servidor más rápido y ?auto=1 salta los que no responden.
-    const params = '?best=1&auto=1';
-    return item.type === 'tv'
-      ? 'https://player.xxiku.com/embed/tv/' + id + '/' + (season || 1) + '/' + (episode || 1) + params
-      : 'https://player.xxiku.com/embed/movie/' + id + params;
   }
   const langParam = '?lang=' + (lang || 'LAT') + (autoplay ? '&autoplay=1' : '');
   // skin=minimal (documentado en api.moviemaster.lat/docs): solo el
@@ -247,7 +210,7 @@ export const buildEmbedUrl = (
 };
 
 // Siguiente servicio en la lista dada (ciclo sobre esa lista).
-// Por defecto cicla sobre los 7 servicios; el modo Auto con
+// Por defecto cicla sobre los 5 servicios; el modo Auto con
 // perfil niño pasa servicesForProfile(true) para ciclar solo
 // entre los servidores permitidos. Antes el botón "Cambiar a…"
 // solo alternaba entre dos; con varios servicios tiene que
@@ -258,9 +221,36 @@ export const nextServiceId = (current: string, list: ServiceInfo[] = SERVICES): 
   return list[(i + 1) % list.length].id;
 };
 
+// Orden de preferencia cuando el perfil pide audio latino
+// (v1.6.0, modo Auto): MovieMaster es el único con latino
+// garantizado (lang=LAT); VideoAPI y VideoApp van en su mayoría
+// en latino (comprobado por Toon, 8 dic 2026); VidRift trae
+// pista en español en muchos títulos, pero depende del título;
+// UnLimPlay no tiene parámetro de idioma documentado y va al
+// final. No es una medición de velocidad: es preferencia de
+// idioma al elegir el siguiente servidor no probado.
+export const LATINO_PREFERRED_ORDER: string[] = [
+  MOVIEMASTER,
+  VIDEOAPI,
+  VIDEOAPP,
+  VIDRIFT,
+  UNLIMPLAY,
+];
+
+// Ordena una lista de ids de servicio poniendo primero los de
+// LATINO_PREFERRED_ORDER; los que no están en ese orden quedan
+// al final en su orden original.
+export const sortServicesLatinoFirst = (ids: string[]): string[] => {
+  const rank = (id: string): number => {
+    const i = LATINO_PREFERRED_ORDER.indexOf(id);
+    return i === -1 ? LATINO_PREFERRED_ORDER.length : i;
+  };
+  return [...ids].sort((a, b) => rank(a) - rank(b));
+};
+
 // MovieMaster, VideoAPI y VideoApp necesitan ir incrustados en
-// un iframe (ver buildFramedEmbedHtml). UnLimPlay, VidSrc,
-// VidRift y XXIKU cargan directo.
+// un iframe (ver buildFramedEmbedHtml). UnLimPlay y VidRift
+// cargan directo.
 export const needsFramedEmbed = (service: string): boolean =>
   service === MOVIEMASTER || service === VIDEOAPI || service === VIDEOAPP;
 
@@ -304,9 +294,6 @@ export const embedHost = (service: string): string => {
   if (service === UNLIMPLAY) {
     return 'unlimplay.com';
   }
-  if (service === VIDSRC) {
-    return 'vidsrc.cc';
-  }
   if (service === VIDEOAPI) {
     return 'videoapi.la';
   }
@@ -315,9 +302,6 @@ export const embedHost = (service: string): string => {
   }
   if (service === VIDRIFT) {
     return 'embed.vidrift.net';
-  }
-  if (service === XXIKU) {
-    return 'player.xxiku.com';
   }
   return 'api.moviemaster.lat';
 };

@@ -40,7 +40,6 @@ interface UpcomingItem {
 export const HomeScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
   const {
-    keyReady,
     settings,
     history,
     myList,
@@ -130,7 +129,7 @@ export const HomeScreen = (): React.JSX.Element => {
         season,
         episode,
         service: settings.service,
-        lang: settings.lang,
+        lang: settings.audioPref || settings.lang,
         resumePosition,
       });
     },
@@ -230,23 +229,11 @@ export const HomeScreen = (): React.JSX.Element => {
         </ScrollView>
       ) : null}
 
-      {!keyReady ? (
-        <View style={styles.setupCard}>
-          <Text style={styles.setupTitle}>Conecta tu catálogo de TMDB</Text>
-          <Text style={styles.setupText}>
-            Sin llave, la app muestra un catálogo pequeño de ejemplo. Con tu llave de TMDB ves
-            tendencias, estrenos, búsqueda y fichas completas.
-          </Text>
-          <Text style={styles.setupText}>
-            Tu llave se guarda solo en este dispositivo (SecureStore). Nunca se sube a ningún
-            servidor.
-          </Text>
-          <TvPressable style={styles.setupBtn} onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.setupBtnLabel}>Poner mi llave de TMDB</Text>
-          </TvPressable>
-        </View>
-      ) : null}
-
+      {/* v1.6.0: la tarjeta "Conecta tu catálogo de TMDB" se
+          quitó junto con la entrada de llave en Ajustes: la app
+          ya trae llave incluida en la build y ya no hay forma de
+          poner una manual. Sin llave, la app muestra el catálogo
+          pequeño de ejemplo. */}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       {catalogError ? (
@@ -479,12 +466,12 @@ export const HomeScreen = (): React.JSX.Element => {
           <TvPressable style={styles.settingsRow} onPress={() => navigation.navigate('Settings')}>
             <View style={styles.settingsRowContent}>
               <Ionicons name="settings" size={20} color={colors.text} />
-              <Text style={styles.settingsLabel}>Ajustes y llave de TMDB</Text>
+              <Text style={styles.settingsLabel}>Ajustes</Text>
             </View>
           </TvPressable>
           <Text style={styles.footer}>
             H!Play — proyecto personal. Catálogo e imágenes de TMDB. Reproductores: MovieMaster,
-            UnLimPlay y VidSrc.
+            UnLimPlay, VideoAPI, VideoApp y VidRift.
           </Text>
           <View style={{ height: 24 }} />
         </>
@@ -528,36 +515,6 @@ const styles = StyleSheet.create({
   },
   profileChipLabelActive: {
     color: colors.text,
-    fontWeight: '800',
-  },
-  setupCard: {
-    backgroundColor: colors.bgSoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: spacing.lg,
-    margin: screenPad,
-  },
-  setupTitle: {
-    color: colors.text,
-    fontWeight: '800',
-    fontSize: 18,
-  },
-  setupText: {
-    color: colors.muted,
-    marginTop: 6,
-    lineHeight: 20,
-  },
-  setupBtn: {
-    backgroundColor: colors.red,
-    borderRadius: 8,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-  },
-  setupBtnLabel: {
-    color: colors.white,
     fontWeight: '800',
   },
   notice: {

@@ -16,7 +16,16 @@ import type { TitleItem } from '../types';
 import { LAST_GOOD_STORE_KEY, loadJson, saveJson } from './storage';
 import { SERVICES, serviceById } from './players';
 
-export type LastGoodMap = Record<string, string>;
+// v1.6.0: el mapa guarda por título el servicio que funcionó y
+// si era latino. Antes (v1.3.0-1.5.0) guardaba solo el id del
+// servicio (string): se leen ambas formas para no romper los
+// datos ya guardados en los dispositivos.
+export interface LastGoodEntry {
+  service: string;
+  latino: boolean;
+}
+
+export type LastGoodMap = Record<string, string | LastGoodEntry>;
 
 export const titleServerKey = (item: TitleItem, season: number, episode: number): string =>
   item.type + ':' + item.id + ':T' + (season || 1) + 'E' + (episode || 1);
@@ -25,18 +34,32 @@ export const loadLastGoodMap = async (): Promise<LastGoodMap> =>
   loadJson<LastGoodMap>(LAST_GOOD_STORE_KEY, {});
 
 export const getLastGoodServer = (map: LastGoodMap, key: string): string | null => {
-  const id = map[key];
+  const entry = map[key];
+  const id = typeof entry === 'string' ? entry : entry?.service;
   // Solo valen ids de servicio conocidos; un mapa viejo o corrupto
   // no debe dejar el reproductor sin servicio.
   return id && SERVICES.some((s) => s.id === id) ? id : null;
+};
+
+// ¿El último servidor bueno de este título era latino? (v1.6.0).
+// Solo se sabe cuando se guardó: MovieMaster con lang=LAT, o
+// VidRift con audio en español elegido por postMessage. Un mapa
+// viejo (string) no tiene el dato: se trata como "no se sabe".
+export const getLastGoodLatino = (map: LastGoodMap, key: string): boolean => {
+  const entry = map[key];
+  return typeof entry === 'object' && entry !== null && entry.latino === true;
 };
 
 export const saveLastGoodServer = async (
   map: LastGoodMap,
   key: string,
   serviceId: string,
+  latino = false,
 ): Promise<LastGoodMap> => {
-  const next: LastGoodMap = { ...map, [key]: serviceById(serviceId).id };
+  const next: LastGoodMap = {
+    ...map,
+    [key]: { service: serviceById(serviceId).id, latino },
+  };
   await saveJson(LAST_GOOD_STORE_KEY, next);
   return next;
 };

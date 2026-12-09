@@ -19,7 +19,8 @@ export const ErrorBox = ({ title, message, kind, onRetry, onOpenSettings }: Prop
     <Text style={styles.message}>{message}</Text>
     {kind === 'auth' ? (
       <Text style={styles.hint}>
-        La llave de TMDB es incorrecta o venció. Revísala en Ajustes (acepta v3 o token v4).
+        La llave de TMDB incluida en esta versión es incorrecta o venció. El catálogo volverá con
+        la próxima versión de la app.
       </Text>
     ) : null}
     {kind === 'network' ? (

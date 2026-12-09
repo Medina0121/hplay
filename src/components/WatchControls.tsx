@@ -17,9 +17,14 @@ interface OptionRowProps {
   options: { value: string | number; label: string }[];
   selected: string | number;
   onSelect: (value: any) => void;
+  // Salud del servidor (v1.6.0, solo en la fila de Servidor):
+  // color del puntito por valor: verde = no ha fallado
+  // recientemente, ámbar/gris = marcado como fallido para este
+  // título. Solo visual, no cambia la lógica.
+  dots?: Record<string, string>;
 }
 
-export const OptionRow = ({ label, options, selected, onSelect }: OptionRowProps): React.JSX.Element => {
+export const OptionRow = ({ label, options, selected, onSelect, dots }: OptionRowProps): React.JSX.Element => {
   // Foco TV: qué opción tiene el control encima. Sin esto, en TV
   // moverse entre servicios/idiomas/temporadas era invisible: la
   // opción ACTIVA se veía (borde rojo), pero la ENFOCADA no.
@@ -31,6 +36,7 @@ export const OptionRow = ({ label, options, selected, onSelect }: OptionRowProps
         {options.map((o) => {
           const active = String(o.value) === String(selected);
           const focused = focusedValue === String(o.value);
+          const dotColor = dots ? dots[String(o.value)] : undefined;
           return (
             <Pressable
               key={String(o.value)}
@@ -38,9 +44,12 @@ export const OptionRow = ({ label, options, selected, onSelect }: OptionRowProps
               onPress={() => onSelect(o.value)}
               onFocus={() => setFocusedValue(String(o.value))}
               onBlur={() => setFocusedValue((cur) => (cur === String(o.value) ? null : cur))}>
-              <Text style={[styles.optionText, active && styles.optionTextActive]} numberOfLines={2}>
-                {o.label}
-              </Text>
+              <View style={styles.optionContent}>
+                {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+                <Text style={[styles.optionText, active && styles.optionTextActive]} numberOfLines={2}>
+                  {o.label}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -54,6 +63,9 @@ interface WatchControlsProps {
   lang: string;
   onServiceChange: (service: string) => void;
   onLangChange: (lang: string) => void;
+  // Servidores marcados como fallidos para este título (v1.6.0):
+  // se pintan con puntito ámbar; los demás, verde.
+  failedServices?: Set<string>;
 }
 
 // Servicio (MovieMaster/UnLimPlay) e idioma, con la advertencia de
@@ -63,8 +75,13 @@ export const WatchControls = ({
   lang,
   onServiceChange,
   onLangChange,
+  failedServices,
 }: WatchControlsProps): React.JSX.Element => {
   const active = SERVICES.find((s) => s.id === service) || SERVICES[0];
+  const dots: Record<string, string> = {};
+  for (const s of SERVICES) {
+    dots[s.id] = failedServices && failedServices.has(s.id) ? '#c9a227' : '#2ecc71';
+  }
   return (
     <View>
       <OptionRow
@@ -72,6 +89,7 @@ export const WatchControls = ({
         options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
         selected={service}
         onSelect={onServiceChange}
+        dots={dots}
       />
       {active.warning ? (
         <View style={styles.warningRow}>
@@ -85,7 +103,7 @@ export const WatchControls = ({
         selected={lang}
         onSelect={onLangChange}
       />
-      <Text style={styles.hint}>En UnLimPlay y VidSrc el idioma se elige dentro de su propio reproductor.</Text>
+      <Text style={styles.hint}>En UnLimPlay, VideoAPI y VideoApp el idioma se elige dentro de su propio reproductor.</Text>
     </View>
   );
 };
@@ -164,6 +182,19 @@ const styles = StyleSheet.create({
   optionText: {
     color: colors.text,
     fontWeight: '600',
+  },
+  // Contenido de la opción: puntito de salud + etiqueta.
+  optionContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  // Puntito de salud del servidor (v1.6.0): verde = sin fallos
+  // recientes para este título, ámbar = marcado "No funciona".
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 6,
   },
   optionTextActive: {
     color: colors.white,
