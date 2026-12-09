@@ -37,6 +37,7 @@ export const HistoryScreen = (): React.JSX.Element => {
         episode: h.episode,
         service: settings.service,
         lang: settings.lang,
+        resumePosition: h.position,
       });
     },
     [navigation, settings],

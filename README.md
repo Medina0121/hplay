@@ -22,13 +22,20 @@ npx expo start
 
 Se escanea el QR con Expo Go (SDK 58). En la TV Expo Go no sirve, ahí hace falta un development build.
 
+## Novedades v1.3.0
+
+- Reproductor de TV sin interfaz duplicada: el embed de MovieMaster ahora carga con `skin=minimal` (solo video y botón central, sin su portada), y los controles de H!Play se auto-ocultan a los 5 s sin tocar el control. Cualquier tecla los vuelve a mostrar, con el foco en Recargar; Atrás con el menú oculto lo muestra primero.
+- Modo Auto de servidores: la app recuerda el último servidor que funcionó por título y, si uno no arranca en 15 s, cambia sola al siguiente y avisa. Lista manual Servidor 1 · MovieMaster, Servidor 2 · UnLimPlay, Servidor 3 · VidSrc, con toggle Auto sí/no.
+- Botón «Abrir fuera de la app» eliminado: el contenido se ve solo dentro de H!Play.
+- «Continuar viendo» muestra desde qué minuto ibas. Honesto: ningún servicio documenta cómo saltar a ese minuto por URL, así que el reproductor empieza desde el inicio y lo dice en pantalla.
+
 ## Novedades v1.2.0
 
 - Foco visible en toda la TV (borde cian): ficha, servicio, idioma, temporadas, episodios y reproductor.
 - Reproductor de TV a pantalla completa real: el video ocupa el 100%, los controles flotan encima.
 - Márgenes seguros de TV (overscan): el texto ya no toca las paredes.
 - Carrusel arreglado: ya no sale vacío cuando un título no tiene backdrop.
-- Tercer servicio, VidSrc, y botón «Abrir fuera de la app» cuando el WebView va lento o se traba.
+- Tercer servicio, VidSrc.
 - Menos lag: el WebView ya no se re-renderiza con cada segundo de progreso.
 
 ## Stack

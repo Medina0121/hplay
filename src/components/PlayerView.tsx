@@ -24,6 +24,85 @@
 // en un componente memoizado (EmbedWebView) que no se re-renderiza
 // con el progreso, y el progreso solo actualiza estado cuando
 // cambia el segundo entero.
+//
+// v1.3.0 — SIN INTERFAZ DUPLICADA EN TV:
+// La foto de Toon (8 dic 2026) mostró el problema: el embed de
+// MovieMaster trae su propia portada (título, datos, sinopsis,
+// selector de idioma, botón rojo "Cerrar video") y H!Play pintaba
+// ENCIMA su encabezado, su progreso y sus botones, siempre
+// visibles. Dos interfaces encimadas. Tres arreglos:
+//  1. El embed de MovieMaster ahora se carga con skin=minimal
+//     (documentado en api.moviemaster.lat/docs): solo el vídeo y
+//     un botón central, sin ficha. La doble portada se quita en
+//     el origen, no tapándola con overlays.
+//  2. Nuestros controles de TV se AUTO-OCULTAN a los 5 s sin
+//     tocar el control. Cualquier tecla del control (flechas,
+//     OK, reproducir/pausa, menú) los vuelve a mostrar, con el
+//     foco en el primer botón (Recargar). Atrás con los controles
+//     ocultos los muestra primero; Atrás con los controles
+//     visibles cierra el reproductor. Sin esto, si el embed se
+//     tragara una tecla, el usuario se quedaría sin forma de
+//     recuperar el menú salvo Atrás.
+//  3. Sin duplicados permanentes: no hay título, línea de
+//     servicio ni advertencia fijos en el overlay. Solo un aviso
+//     breve al inicio (título + servidor + advertencia, y el
+//     chip de "Continuar desde") que se va a los 5 s o cuando
+//     hay evidencia de reproducción. La barra de progreso solo
+//     se pinta con datos reales (duration > 0): antes decía
+//     "Reproduciendo…" encima de la sinopsis del embed aunque el
+//     video no había arrancado. Con duration > 0 queda una línea
+//     fina siempre visible abajo aunque los controles estén
+//     ocultos.
+//  LÍMITE HONESTO: useTVEventHandler escucha las teclas a nivel
+//  de la actividad; si el WebView se tragara una tecla en algún
+//  TV box, el respaldo es Atrás (muestra los controles). La
+//  reproducción real en el celular/TV NO está verificada aquí.
+//
+// v1.3.0 — MODO AUTO DE SERVIDORES:
+// Los tres servicios se llaman ahora "Servidor 1/2/3" (son lo
+// mismo de antes: MovieMaster, UnLimPlay, VidSrc). En modo Auto
+// (por defecto) la app empieza por el último servidor que
+// funcionó para ese título (memoria en AsyncStorage, ver
+// services/servers.ts) y, si un servidor no arranca en 15 s, cambia
+// SOLA al siguiente no probado y avisa. Si se acaban los 3,
+// muestra el error con botón Recargar. Elegir un servidor a mano
+// pasa a modo manual y detiene el auto-cambio; el botón Auto lo
+// vuelve a activar.
+//  Evidencia de "arrancó": en MovieMaster, el primer mm:time con
+//  currentTime > 0 o duration > 0. En UnLimPlay y VidSrc NO hay
+//  eventos de progreso: que su página cargue sin error se toma
+//  como arranque (señal débil, documentada como tal).
+//  Paro a mitad (solo MovieMaster): si ya reproducía y pasan 10 s
+//  sin mm:time, se avisa con botón "Cambiar de servidor". NO se
+//  cambia solo a mitad: un video en pausa tampoco manda mm:time,
+//  así que no se puede distinguir pausa de congelamiento desde
+//  fuera del embed.
+//  NO se inventa una lista de servidores internos de cada
+//  servicio: esa lista solo vive dentro de su propio reproductor
+//  y ningún servicio publica una API para sacarla ni para medir
+//  antes de reproducir cuál va más rápido. "El mejor" aquí es el
+//  último que arrancó para ese título, nada más.
+//
+// v1.3.0 — REANUDAR DONDE SE QUEDÓ (HONESTO):
+// La posición guardada (Continuar viendo) llega como
+// initialPosition y se muestra en un chip ("Continuar desde
+// 42:10"). PERO MovieMaster NO documenta ningún parámetro de
+// tiempo inicial o seek en su URL (parámetros documentados en
+// api.moviemaster.lat/docs: skin, color, lang, autoplay, info;
+// verificado 8 dic 2026), y UnLimPlay/VidSrc tampoco. Así que el
+// reproductor empieza desde el inicio y el chip lo dice claro:
+// "el reproductor empieza desde el inicio; usa su barra para
+// saltar al minuto". No se inventa ningún parámetro de URL ni se
+// finge que reanuda.
+//
+// v1.3.0 — SIN "ABRIR FUERA DE LA APP":
+// Toon lo pidió: la app existe para ver el contenido dentro de
+// ella. El botón se quitó en TV y en celular, junto con
+// openExternal y su manejo de error. La salida cuando un
+// servidor se traba es ahora el modo Auto / cambiar de servidor
+// dentro de la app. (Además MovieMaster se niega a reproducir
+// como página suelta, así que ese botón muchas veces ni
+// funcionaba.)
 // =====================================================================
 // ENDURECIMIENTO DEL WEBVIEW — LEER ANTES DE TOCAR
 // En el web app, el iframe llevaba `sandbox` y sin eso los embeds
@@ -60,14 +139,9 @@
 //     eventos con type 'mm:time'; no toca nada más de la página.
 //     Corre en el documento principal del WebView: con VidSrc y
 //     UnLimPlay es el propio embed; con MovieMaster es la página
-//     local que lo incrusta (ver punto 7), a la que el iframe le
+//     local que lo incrusta (ver punto 6), a la que el iframe le
 //     postea sus eventos como a su padre.
-//  6. El video se ve dentro de H!Play por defecto. La excepción
-//     es el botón "Abrir fuera de la app": abre el embed en el
-//     navegador/reproductor externo del dispositivo, solo cuando
-//     el usuario lo pide explícitamente, como salida cuando el
-//     WebView se traba o va lento en TV. No es automático.
-//  7. MovieMaster se niega a reproducir si su URL se carga como
+//  6. MovieMaster se niega a reproducir si su URL se carga como
 //     documento principal ("Este reproductor solo funciona
 //     incrustado", visto en el celular 6 dic 2026): en un WebView
 //     el embed ES el documento principal, así que para MovieMaster
@@ -79,7 +153,7 @@
 // script del embed dentro de su propio host no se puede distinguir
 // de la navegación legítima del reproductor; el filtro es por host,
 // no por ruta. El botón nativo "Cerrar video" y el cambio de
-// servicio son las salidas de emergencia, igual que en el web.
+// servidor son las salidas de emergencia, igual que en el web.
 // La reproducción real en el celular/TV NO está verificada aquí.
 // =====================================================================
 
@@ -87,11 +161,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   BackHandler,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useTVEventHandler,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
@@ -112,6 +186,13 @@ import {
   serviceById,
   SERVICES,
 } from '../services/players';
+import {
+  getLastGoodServer,
+  loadLastGoodMap,
+  saveLastGoodServer,
+  titleServerKey,
+} from '../services/servers';
+import type { LastGoodMap } from '../services/servers';
 import { fmtTime } from '../services/history';
 
 // react-native-webview 14.0.1 declara `class WebView<P = undefined> extends
@@ -131,12 +212,21 @@ export interface PlayerViewProps {
   initialLang: string;
   layout: 'inline' | 'full';
   onClose: () => void;
+  /** Minuto guardado de "Continuar viendo" (0 = desde el inicio). */
+  initialPosition?: number;
 }
 
 // Interruptor de emergencia del filtro de navegación (ver arriba).
 // true = solo el host del embed. Si un video no carga por el filtro,
 // ponlo en false y revisa qué URL estaba bloqueando.
 const STRICT_NAVIGATION = true;
+
+// Segundos sin arranque antes de que el modo Auto cambie solo de
+// servidor, y segundos sin mm:time antes de avisar de paro.
+const AUTO_SWITCH_SECONDS = 15;
+const STALL_SECONDS = 10;
+// Segundos sin tocar el control antes de ocultar la interfaz de TV.
+const HIDE_CONTROLS_SECONDS = 5;
 
 // Reenvía los eventos de tiempo de MovieMaster al puente nativo.
 // Solo escucha 'message' y solo reenvía type 'mm:time'.
@@ -223,14 +313,18 @@ EmbedWebView.displayName = 'EmbedWebView';
 
 // Barra de progreso, memoizada: solo re-renderiza cuando cambia
 // el segundo o la duración, no con cada evento del reproductor.
+// Sin datos reales (duration 0) no pinta nada: antes decía
+// "Reproduciendo…" encima de la portada del embed aunque el video
+// no había arrancado (v1.3.0).
 const ProgressBar = React.memo(
-  ({ position, duration }: { position: number; duration: number }): React.JSX.Element => {
-    const percent = duration > 0 ? Math.min(100, Math.round((position / duration) * 100)) : 0;
+  ({ position, duration }: { position: number; duration: number }): React.JSX.Element | null => {
+    if (duration <= 0) {
+      return null;
+    }
+    const percent = Math.min(100, Math.round((position / duration) * 100));
     return (
       <View style={styles.progress}>
-        <Text style={styles.progressText}>
-          {duration > 0 ? fmtTime(position) + ' / ' + fmtTime(duration) : 'Reproduciendo…'}
-        </Text>
+        <Text style={styles.progressText}>{fmtTime(position) + ' / ' + fmtTime(duration)}</Text>
         <View style={styles.progressBar}>
           <View style={[styles.progressFill, { width: pct(percent) }]} />
         </View>
@@ -241,6 +335,24 @@ const ProgressBar = React.memo(
 
 ProgressBar.displayName = 'ProgressBar';
 
+// Línea fina de progreso, siempre visible abajo en TV aunque los
+// controles estén ocultos (solo con datos reales, duration > 0).
+const ThinProgress = React.memo(
+  ({ position, duration }: { position: number; duration: number }): React.JSX.Element | null => {
+    if (duration <= 0) {
+      return null;
+    }
+    const percent = Math.min(100, Math.round((position / duration) * 100));
+    return (
+      <View style={styles.tvThinProgress} pointerEvents="none">
+        <View style={[styles.tvThinFill, { width: pct(percent) }]} />
+      </View>
+    );
+  },
+);
+
+ThinProgress.displayName = 'ThinProgress';
+
 export const PlayerView = ({
   item,
   season,
@@ -249,6 +361,7 @@ export const PlayerView = ({
   initialLang,
   layout,
   onClose,
+  initialPosition = 0,
 }: PlayerViewProps): React.JSX.Element => {
   const { recordPlayback } = useApp();
   const [service, setService] = useState(initialService);
@@ -258,7 +371,17 @@ export const PlayerView = ({
   const [webLoading, setWebLoading] = useState(true);
   const [webError, setWebError] = useState(false);
   const [webSlow, setWebSlow] = useState(false);
-  const [externalError, setExternalError] = useState(false);
+  // Modo Auto de servidores (v1.3.0): true = la app elige y cambia
+  // sola si un servidor no arranca. Elegir un servidor a mano lo
+  // apaga; el botón Auto lo vuelve a encender.
+  const [autoMode, setAutoMode] = useState(true);
+  const [hasEvidence, setHasEvidence] = useState(false);
+  const [autoNotice, setAutoNotice] = useState<string | null>(null);
+  const [allFailed, setAllFailed] = useState(false);
+  const [stalled, setStalled] = useState(false);
+  // Interfaz de TV (v1.3.0): visible al inicio, se oculta sola.
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [showIntro, setShowIntro] = useState(true);
   const webRef = useRef<WebView | null>(null);
   const positionRef = useRef(0);
   const durationRef = useRef(0);
@@ -266,6 +389,24 @@ export const PlayerView = ({
   // de render, así que vive en un ref. Se reinicia cuando el
   // progreso vuelve a 0 (ver handleTime).
   const lastSavedRef = useRef(0);
+  // Espejos para usar el valor actual dentro de temporizadores y
+  // manejadores estables sin re-suscribir efectos.
+  const serviceRef = useRef(service);
+  const autoModeRef = useRef(autoMode);
+  const hasEvidenceRef = useRef(hasEvidence);
+  const controlsVisibleRef = useRef(controlsVisible);
+  const stalledRef = useRef(stalled);
+  const lastMmTimeRef = useRef(0);
+  // Servidores ya probados en esta sesión para este título.
+  const triedRef = useRef<Set<string>>(new Set([initialService]));
+  const lastGoodMapRef = useRef<LastGoodMap>({});
+  const initialServiceRef = useRef(initialService);
+
+  // Pantalla completa de TV: el WebView llena la pantalla (sin
+  // sidebar ni header encima: Player es pantalla del stack).
+  // El encabezado y los controles son OVERLAY (absolute, encima
+  // del video), no filas del layout: el video ocupa el 100%.
+  const tvFull = layout === 'full' && isTV;
 
   // Llegar aquí implica que el usuario ya tocó "Reproducir": el
   // embed se construye con autoplay=1 (MovieMaster lo documenta).
@@ -283,8 +424,11 @@ export const PlayerView = ({
   const allowedHost = embedHost(service);
   const title =
     item.title + (item.type === 'tv' ? ' — T' + (season || 1) + ' E' + (episode || 1) : '');
-  const nextService = serviceById(nextServiceId(service));
   const langLabel = (LANGS.find((l) => l.value === lang) || LANGS[0]).label;
+  // La posición guardada no cambia mientras el reproductor está
+  // montado: se lee del prop, no de un ref (el lint prohíbe leer
+  // refs durante el render).
+  const resumePosition = initialPosition;
 
   const saveProgress = useCallback(
     async (pos: number, dur: number): Promise<void> => {
@@ -320,16 +464,76 @@ export const PlayerView = ({
     setWebSlow(false);
   }
 
-  // Espejo del progreso para closePlayer: así closePlayer no
-  // cambia cada segundo y el BackHandler no se re-suscribe.
+  // Espejos del progreso y del estado para closePlayer, el
+  // temporizador de auto-cambio y el detector de paro: así esos
+  // manejadores no cambian cada segundo y los efectos no se
+  // re-suscriben.
   useEffect(() => {
     positionRef.current = position;
     durationRef.current = duration;
   }, [position, duration]);
+  useEffect(() => {
+    serviceRef.current = service;
+  }, [service]);
+  useEffect(() => {
+    autoModeRef.current = autoMode;
+  }, [autoMode]);
+  useEffect(() => {
+    hasEvidenceRef.current = hasEvidence;
+  }, [hasEvidence]);
+  useEffect(() => {
+    controlsVisibleRef.current = controlsVisible;
+  }, [controlsVisible]);
+  useEffect(() => {
+    stalledRef.current = stalled;
+  }, [stalled]);
+
+  // Memoria del último servidor bueno (v1.3.0): al abrir, si hay
+  // uno guardado para este título y no es el inicial, se usa ese.
+  // Es una promesa, no un setState síncrono en el efecto.
+  useEffect(() => {
+    let cancelled = false;
+    loadLastGoodMap().then((map) => {
+      if (cancelled) {
+        return;
+      }
+      lastGoodMapRef.current = map;
+      const last = getLastGoodServer(map, titleServerKey(item, season, episode));
+      if (last && last !== initialServiceRef.current) {
+        triedRef.current = new Set([last]);
+        setService(last);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Solo al montar: el título no cambia sin desmontar el
+    // reproductor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Aviso breve del inicio (título + servidor + advertencia): se
+  // va a los 5 s o en cuanto hay evidencia de reproducción.
+  useEffect(() => {
+    const timer = setTimeout(() => setShowIntro(false), 5000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Auto-ocultar los controles de TV: 5 s sin tocar el control.
+  useEffect(() => {
+    if (!tvFull || !controlsVisible) {
+      return undefined;
+    }
+    const timer = setTimeout(
+      () => setControlsVisible(false),
+      HIDE_CONTROLS_SECONDS * 1000,
+    );
+    return () => clearTimeout(timer);
+  }, [tvFull, controlsVisible]);
 
   // Si el video tarda más de 20 s en cargar, avisar (no quedarse
   // en "Cargando video…" para siempre): en TV es la señal de
-  // cambiar de servicio.
+  // cambiar de servidor.
   useEffect(() => {
     if (!webLoading) {
       return undefined;
@@ -337,6 +541,112 @@ export const PlayerView = ({
     const timer = setTimeout(() => setWebSlow(true), 20000);
     return () => clearTimeout(timer);
   }, [webLoading]);
+
+  // Cambiar de servidor (manual o automático). Resetea la
+  // evidencia, el aviso de paro y el aviso de auto-cambio; el
+  // progreso y la carga se reinician por el resetKey de arriba.
+  const changeService = useCallback((nextId: string, notice: string | null): void => {
+    setHasEvidence(false);
+    hasEvidenceRef.current = false;
+    setStalled(false);
+    stalledRef.current = false;
+    setAutoNotice(notice);
+    setAllFailed(false);
+    setService(nextId);
+    serviceRef.current = nextId;
+  }, []);
+
+  // Siguiente servidor no probado en esta sesión (modo Auto).
+  // null = ya se probaron los 3.
+  const nextUntriedService = useCallback((current: string): string | null => {
+    const tried = triedRef.current;
+    const order = SERVICES.map((s) => s.id);
+    const start = order.indexOf(current);
+    for (let step = 1; step <= order.length; step += 1) {
+      const candidate = order[(start + step) % order.length];
+      if (!tried.has(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }, []);
+
+  // El auto-cambio solo: lo usa el temporizador y el error de carga.
+  const autoSwitchFrom = useCallback(
+    (current: string): void => {
+      if (!autoModeRef.current || hasEvidenceRef.current) {
+        return;
+      }
+      triedRef.current.add(current);
+      const next = nextUntriedService(current);
+      if (!next) {
+        setAllFailed(true);
+        setAutoNotice(null);
+        return;
+      }
+      changeService(
+        next,
+        serviceById(current).shortLabel +
+          ' no arrancó, probando con ' +
+          serviceById(next).shortLabel +
+          '…',
+      );
+    },
+    [changeService, nextUntriedService],
+  );
+
+  // Temporizador de auto-cambio (v1.3.0): si en 15 s no hay
+  // evidencia de reproducción y sigue el modo Auto, se cambia
+  // solo al siguiente servidor no probado.
+  useEffect(() => {
+    if (!autoMode || hasEvidence || allFailed) {
+      return undefined;
+    }
+    const timer = setTimeout(() => autoSwitchFrom(serviceRef.current), AUTO_SWITCH_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [service, autoMode, hasEvidence, allFailed, autoSwitchFrom]);
+
+  // Detector de paro (v1.3.0, solo MovieMaster): si ya reproducía
+  // y pasan 10 s sin mm:time, se avisa con botón para cambiar de
+  // servidor. NO se cambia solo: un video en pausa tampoco manda
+  // mm:time y desde fuera del embed no se distingue pausa de
+  // congelamiento.
+  useEffect(() => {
+    if (service !== MOVIEMASTER || !hasEvidence) {
+      return undefined;
+    }
+    const id = setInterval(() => {
+      if (Date.now() - lastMmTimeRef.current > STALL_SECONDS * 1000) {
+        if (!stalledRef.current) {
+          stalledRef.current = true;
+          setStalled(true);
+          setControlsVisible(true);
+        }
+      } else if (stalledRef.current) {
+        stalledRef.current = false;
+        setStalled(false);
+      }
+    }, 2000);
+    return () => clearInterval(id);
+  }, [service, hasEvidence]);
+
+  // Evidencia de que el video arrancó: se guarda el servidor como
+  // último bueno para este título y se apagan los temporizadores
+  // de auto-cambio y el aviso del inicio.
+  const markEvidence = useCallback((): void => {
+    if (hasEvidenceRef.current) {
+      return;
+    }
+    hasEvidenceRef.current = true;
+    setHasEvidence(true);
+    setShowIntro(false);
+    setAutoNotice(null);
+    const key = titleServerKey(item, season, episode);
+    const current = serviceRef.current;
+    void saveLastGoodServer(lastGoodMapRef.current, key, current).then((map) => {
+      lastGoodMapRef.current = map;
+    });
+  }, [item, season, episode]);
 
   // Guarda el minuto cada 15 s de avance (igual que el web).
   // Solo actualiza el estado cuando cambia el segundo entero:
@@ -349,6 +659,10 @@ export const PlayerView = ({
       if (posSec === 0) {
         lastSavedRef.current = 0;
       }
+      lastMmTimeRef.current = Date.now();
+      if (pos > 0 || dur > 0) {
+        markEvidence();
+      }
       setPosition((prev) => (prev === posSec ? prev : posSec));
       setDuration((prev) => (prev === durSec ? prev : durSec));
       if (pos - lastSavedRef.current >= 15) {
@@ -356,7 +670,7 @@ export const PlayerView = ({
         saveProgress(pos, dur);
       }
     },
-    [saveProgress],
+    [markEvidence, saveProgress],
   );
 
   const closePlayer = useCallback((): void => {
@@ -364,14 +678,35 @@ export const PlayerView = ({
     onClose();
   }, [saveProgress, onClose]);
 
-  // Atrás del sistema (botón Atrás de Android / del control de TV)
-  // cierra el reproductor y guarda el minuto: sin esto, en la
-  // pantalla completa el único escape era el botón en pantalla.
+  // Cualquier tecla del control en TV fullscreen muestra los
+  // controles (useTVEventHandler existe en react-native-tvos
+  // 0.88.1, verificado en node_modules; eventType es string:
+  // 'up'/'down'/'left'/'right'/'select'/'playPause'/...). No se
+  // filtra por tecla: cualquier tecla vale para revelar el menú.
+  // Si el embed se tragara una tecla en algún TV box, el respaldo
+  // es Atrás (ver BackHandler abajo). En celular no llegan eventos
+  // de TV y el manejador no hace nada.
+  useTVEventHandler(
+    useCallback((): void => {
+      if (layout === 'full' && isTV) {
+        setControlsVisible(true);
+      }
+    }, [layout]),
+  );
+
+  // Atrás del sistema (botón Atrás de Android / del control de TV).
+  // Con los controles ocultos, Atrás los muestra primero (así
+  // siempre hay forma de recuperar el menú); con los controles
+  // visibles, cierra el reproductor y guarda el minuto.
   useEffect(() => {
     if (layout !== 'full') {
       return undefined;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isTV && !controlsVisibleRef.current) {
+        setControlsVisible(true);
+        return true;
+      }
       closePlayer();
       return true;
     });
@@ -397,30 +732,55 @@ export const PlayerView = ({
     setLang(LANGS[(i + 1) % LANGS.length].value);
   }, [lang]);
 
-  // Abrir fuera de la app: salida de emergencia cuando el WebView
-  // se traba o va lento. Abre el embed en el navegador o
-  // reproductor externo del dispositivo. Solo a petición del
-  // usuario; MovieMaster puede pedir que se abra incrustado, así
-  // que si falla, el mensaje lo dice y se sigue dentro de la app.
-  const openExternal = useCallback(async (): Promise<void> => {
-    setExternalError(false);
-    try {
-      const ok = await Linking.canOpenURL(embedUrl);
-      if (!ok) {
-        setExternalError(true);
-        return;
-      }
-      await Linking.openURL(embedUrl);
-    } catch {
-      setExternalError(true);
-    }
-  }, [embedUrl]);
+  // Elegir un servidor a mano: pasa a modo manual y detiene el
+  // auto-cambio.
+  const selectServiceManual = useCallback(
+    (id: string): void => {
+      setAutoMode(false);
+      autoModeRef.current = false;
+      triedRef.current = new Set([id]);
+      changeService(id, null);
+    },
+    [changeService],
+  );
 
-  // Pantalla completa de TV: el WebView llena la pantalla (sin
-  // sidebar ni header encima: Player es pantalla del stack).
-  // El encabezado y los controles son OVERLAY (absolute, encima
-  // del video), no filas del layout: el video ocupa el 100%.
-  const tvFull = layout === 'full' && isTV;
+  // Volver a activar el modo Auto: se olvidan los servidores
+  // probados y el temporizador de auto-cambio vuelve a correr.
+  const enableAuto = useCallback((): void => {
+    triedRef.current = new Set([serviceRef.current]);
+    setAllFailed(false);
+    setAutoMode(true);
+    autoModeRef.current = true;
+  }, []);
+
+  // Reintentar tras fallar los 3 servidores: se olvidan los
+  // probados y se empieza de nuevo por el primero.
+  const retryAll = useCallback((): void => {
+    triedRef.current = new Set([SERVICES[0].id]);
+    setAllFailed(false);
+    setAutoNotice(null);
+    changeService(SERVICES[0].id, null);
+  }, [changeService]);
+
+  // Carga del embed: en UnLimPlay y VidSrc no hay eventos de
+  // progreso, así que que la página cargue sin error se toma como
+  // arranque (señal débil, ver el encabezado). En MovieMaster la
+  // evidencia real llega con el primer mm:time.
+  const handleLoadEnd = useCallback((): void => {
+    setWebLoading(false);
+    if (serviceRef.current !== MOVIEMASTER) {
+      markEvidence();
+    }
+  }, [markEvidence]);
+
+  // Error de carga: en modo Auto se cambia solo al siguiente
+  // servidor no probado; en manual se muestra el error.
+  const handleWebError = useCallback((): void => {
+    setWebError(true);
+    if (autoModeRef.current && !hasEvidenceRef.current) {
+      autoSwitchFrom(serviceRef.current);
+    }
+  }, [autoSwitchFrom]);
 
   if (tvFull) {
     return (
@@ -432,94 +792,166 @@ export const PlayerView = ({
               <Text style={styles.loadingText}>Cargando video…</Text>
               {webSlow ? (
                 <Text style={styles.loadingText}>
-                  Tarda mucho: prueba con otro servicio (botón “Cambiar a…” abajo).
+                  Tarda mucho: prueba con otro servidor (botones Servidor abajo).
                 </Text>
               ) : null}
             </View>
           ) : null}
-          {webError ? (
+          {webError && !allFailed ? (
             <View style={styles.loadingOverlay}>
               <Text style={styles.loadingText}>
-                Este servicio no cargó el video. Prueba con otro servicio.
+                Este servidor no cargó el video. Prueba con otro servidor.
               </Text>
+            </View>
+          ) : null}
+          {allFailed ? (
+            <View style={styles.loadingOverlay}>
+              <Text style={styles.loadingText}>
+                Ningún servidor arrancó este video. Revisa tu conexión e inténtalo de nuevo.
+              </Text>
+              <TvPressable style={styles.ghostBtn} onPress={retryAll} hasTVPreferredFocus>
+                <View style={styles.btnContent}>
+                  <Ionicons name="refresh" size={18} color={colors.text} />
+                  <Text style={styles.ghostLabel}>Reintentar</Text>
+                </View>
+              </TvPressable>
             </View>
           ) : null}
           <EmbedWebView
             source={source}
             allowedHost={allowedHost}
             onLoadStart={() => setWebLoading(true)}
-            onLoadEnd={() => setWebLoading(false)}
-            onError={() => setWebError(true)}
+            onLoadEnd={handleLoadEnd}
+            onError={handleWebError}
             onMessage={onMessage}
             webRef={webRef}
           />
         </View>
 
-        {/* Encabezado flotante: no quita altura al video. */}
-        <View style={styles.tvFullHeader} pointerEvents="box-none">
-          <Text style={styles.tvFullTitle} numberOfLines={1}>
-            {title}
-          </Text>
-          <TvPressable style={styles.closeBtn} onPress={closePlayer}>
-            <View style={styles.btnContent}>
-              <Ionicons name="close" size={18} color={colors.white} />
-              <Text style={styles.closeLabel}>Cerrar video</Text>
-            </View>
-          </TvPressable>
-        </View>
-
-        {activeService.warning ? (
-          <View style={styles.tvFullWarning} pointerEvents="none">
-            <Ionicons name="warning" size={16} color="#ffcc00" />
-            <Text style={styles.warning}>{activeService.warning}</Text>
+        {/* Aviso breve del inicio: título + servidor + advertencia.
+            Se va a los 5 s o al haber evidencia de reproducción.
+            pointerEvents none: no roba el foco del control. */}
+        {showIntro && !allFailed ? (
+          <View style={styles.tvIntro} pointerEvents="none">
+            <Text style={styles.tvIntroTitle} numberOfLines={1}>
+              {title}
+            </Text>
+            <Text style={styles.tvIntroLine}>
+              {activeService.label}
+              {service === MOVIEMASTER ? ' · ' + langLabel : ''}
+            </Text>
+            {activeService.warning ? (
+              <Text style={styles.tvIntroWarning}>{activeService.warning}</Text>
+            ) : null}
+            {resumePosition > 0 ? (
+              <Text style={styles.tvIntroResume}>
+                Continuar desde {fmtTime(resumePosition)} — el reproductor empieza desde el
+                inicio; usa su barra para saltar al minuto.
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
-        {/* Controles flotantes abajo: tampoco quitan altura. */}
-        <View style={styles.tvFullBottom}>
-          <Text style={styles.tvFullServiceLine}>
-            {activeService.shortLabel} · {langLabel}
-          </Text>
-          <ProgressBar position={position} duration={duration} />
-          <View style={styles.controls}>
-            <TvPressable style={styles.ghostBtn} onPress={() => webRef.current?.reload()}>
+        {/* Encabezado flotante: solo el botón de cerrar, sin título
+            duplicado. Solo visible con los controles. */}
+        {controlsVisible && !allFailed ? (
+          <View style={styles.tvFullHeader} pointerEvents="box-none">
+            <View style={styles.tvHeaderSpacer} />
+            <TvPressable style={styles.closeBtn} onPress={closePlayer}>
               <View style={styles.btnContent}>
-                <Ionicons name="refresh" size={18} color={colors.text} />
-                <Text style={styles.ghostLabel}>Recargar</Text>
-              </View>
-            </TvPressable>
-            <TvPressable style={styles.ghostBtn} onPress={() => setService(nextService.id)}>
-              <Text style={styles.ghostLabel}>Cambiar a {nextService.shortLabel}</Text>
-            </TvPressable>
-            {service === MOVIEMASTER ? (
-              <TvPressable style={styles.ghostBtn} onPress={cycleLang}>
-                <Text style={styles.ghostLabel}>Idioma: {langLabel}</Text>
-              </TvPressable>
-            ) : null}
-            <TvPressable style={styles.ghostBtn} onPress={openExternal}>
-              <View style={styles.btnContent}>
-                <Ionicons name="open-outline" size={18} color={colors.text} />
-                <Text style={styles.ghostLabel}>Abrir fuera de la app</Text>
-              </View>
-            </TvPressable>
-            <TvPressable style={styles.ghostBtn} onPress={closePlayer}>
-              <View style={styles.btnContent}>
-                <Ionicons name="close" size={18} color={colors.text} />
-                <Text style={styles.ghostLabel}>Cerrar</Text>
+                <Ionicons name="close" size={18} color={colors.white} />
+                <Text style={styles.closeLabel}>Cerrar video</Text>
               </View>
             </TvPressable>
           </View>
-          {externalError ? (
-            <Text style={styles.warning}>
-              No se pudo abrir fuera de la app en este dispositivo. Sigue dentro de H!Play o
-              cambia de servicio.
+        ) : null}
+
+        {/* Línea fina de progreso siempre visible abajo cuando hay
+            datos reales, aunque los controles estén ocultos. */}
+        {!controlsVisible ? <ThinProgress position={position} duration={duration} /> : null}
+
+        {/* Controles flotantes abajo: solo visibles al pedirlos.
+            Se montan de nuevo cada vez que aparecen, así el primer
+            botón (Recargar) toma el foco con hasTVPreferredFocus. */}
+        {controlsVisible && !allFailed ? (
+          <View style={styles.tvFullBottom}>
+            {autoNotice ? <Text style={styles.tvAutoNotice}>{autoNotice}</Text> : null}
+            {stalled ? (
+              <View style={styles.tvStallRow}>
+                <Ionicons name="warning" size={16} color="#ffcc00" />
+                <Text style={styles.warning}>
+                  El video no avanza: puede estar congelado (o en pausa). Si se quedó parado,
+                  cambia de servidor.
+                </Text>
+                <TvPressable
+                  style={styles.ghostBtn}
+                  onPress={() => {
+                    triedRef.current.add(serviceRef.current);
+                    selectServiceManual(nextServiceId(serviceRef.current));
+                  }}>
+                  <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
+                </TvPressable>
+              </View>
+            ) : null}
+            <ProgressBar position={position} duration={duration} />
+            <View style={styles.controls}>
+              <TvPressable
+                style={styles.ghostBtn}
+                onPress={() => webRef.current?.reload()}
+                hasTVPreferredFocus>
+                <View style={styles.btnContent}>
+                  <Ionicons name="refresh" size={18} color={colors.text} />
+                  <Text style={styles.ghostLabel}>Recargar</Text>
+                </View>
+              </TvPressable>
+              {SERVICES.map((s, index) => {
+                const active = s.id === service;
+                return (
+                  <TvPressable
+                    key={s.id}
+                    style={[styles.ghostBtn, active && styles.serverBtnActive]}
+                    onPress={() => selectServiceManual(s.id)}>
+                    <Text style={[styles.ghostLabel, active && styles.serverLabelActive]}>
+                      Servidor {index + 1}
+                    </Text>
+                  </TvPressable>
+                );
+              })}
+              <TvPressable
+                style={[styles.ghostBtn, autoMode && styles.serverBtnActive]}
+                onPress={() => {
+                  if (autoMode) {
+                    setAutoMode(false);
+                    autoModeRef.current = false;
+                  } else {
+                    enableAuto();
+                  }
+                }}>
+                <Text style={[styles.ghostLabel, autoMode && styles.serverLabelActive]}>
+                  Auto: {autoMode ? 'sí' : 'no'}
+                </Text>
+              </TvPressable>
+              {service === MOVIEMASTER ? (
+                <TvPressable style={styles.ghostBtn} onPress={cycleLang}>
+                  <Text style={styles.ghostLabel}>Idioma: {langLabel}</Text>
+                </TvPressable>
+              ) : null}
+              <TvPressable style={styles.ghostBtn} onPress={closePlayer}>
+                <View style={styles.btnContent}>
+                  <Ionicons name="close" size={18} color={colors.text} />
+                  <Text style={styles.ghostLabel}>Cerrar</Text>
+                </View>
+              </TvPressable>
+            </View>
+            <Text style={styles.tvServerNames}>
+              Servidor 1 · MovieMaster · Servidor 2 · UnLimPlay · Servidor 3 · VidSrc
             </Text>
-          ) : null}
-          <Text style={styles.help}>
-            ¿El video no carga, va lento o se congela? Prueba con otro servicio: el contenido
-            viene de servicios externos y a veces uno va mal y otro bien.
-          </Text>
-        </View>
+            <Text style={styles.help}>
+              ¿El video no carga, va lento o se congela? Prueba con otro servidor: el contenido
+              viene de servicios externos y a veces uno va mal y otro bien.
+            </Text>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -539,17 +971,63 @@ export const PlayerView = ({
         </Pressable>
       </View>
 
+      {resumePosition > 0 ? (
+        <Text style={styles.resumeChip}>
+          Continuar desde {fmtTime(resumePosition)} — el reproductor empieza desde el inicio;
+          usa su barra para saltar al minuto.
+        </Text>
+      ) : null}
+
       <View style={styles.pickers}>
         <OptionRow
-          label="Servicio:"
+          label="Servidor:"
           options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
           selected={service}
-          onSelect={(v) => setService(String(v))}
+          onSelect={(v) => selectServiceManual(String(v))}
+        />
+        <OptionRow
+          label="Modo:"
+          options={[
+            { value: 'auto', label: 'Auto' },
+            { value: 'manual', label: 'Manual' },
+          ]}
+          selected={autoMode ? 'auto' : 'manual'}
+          onSelect={(v) => {
+            if (String(v) === 'auto') {
+              enableAuto();
+            } else {
+              setAutoMode(false);
+              autoModeRef.current = false;
+            }
+          }}
         />
         {activeService.warning ? (
           <View style={styles.warningRow}>
             <Ionicons name="warning" size={16} color="#ffcc00" />
             <Text style={styles.warning}>{activeService.warning}</Text>
+          </View>
+        ) : null}
+        {autoNotice ? <Text style={styles.autoNotice}>{autoNotice}</Text> : null}
+        {allFailed ? (
+          <View style={styles.warningRow}>
+            <Ionicons name="warning" size={16} color="#ffcc00" />
+            <Text style={styles.warning}>
+              Ningún servidor arrancó este video. Revisa tu conexión e inténtalo de nuevo.
+            </Text>
+          </View>
+        ) : null}
+        {stalled ? (
+          <View style={styles.warningRow}>
+            <Ionicons name="warning" size={16} color="#ffcc00" />
+            <Text style={styles.warning}>
+              El video no avanza: puede estar congelado (o en pausa). Si se quedó parado, cambia
+              de servidor.
+            </Text>
+            <Pressable
+              style={styles.ghostBtn}
+              onPress={() => selectServiceManual(nextServiceId(service))}>
+              <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
+            </Pressable>
           </View>
         ) : null}
         <OptionRow
@@ -570,25 +1048,36 @@ export const PlayerView = ({
             <ActivityIndicator color={colors.text} size="large" />
             <Text style={styles.loadingText}>Cargando video…</Text>
             {webSlow ? (
-              <Text style={styles.loadingText}>
-                Tarda mucho: prueba con otro servicio.
-              </Text>
+              <Text style={styles.loadingText}>Tarda mucho: prueba con otro servidor.</Text>
             ) : null}
           </View>
         ) : null}
-        {webError ? (
+        {webError && !allFailed ? (
           <View style={styles.loadingOverlay}>
             <Text style={styles.loadingText}>
-              Este servicio no cargó el video. Prueba con otro servicio.
+              Este servidor no cargó el video. Prueba con otro servidor.
             </Text>
+          </View>
+        ) : null}
+        {allFailed ? (
+          <View style={styles.loadingOverlay}>
+            <Text style={styles.loadingText}>
+              Ningún servidor arrancó este video. Revisa tu conexión e inténtalo de nuevo.
+            </Text>
+            <Pressable style={styles.ghostBtn} onPress={retryAll}>
+              <View style={styles.btnContent}>
+                <Ionicons name="refresh" size={18} color={colors.text} />
+                <Text style={styles.ghostLabel}>Reintentar</Text>
+              </View>
+            </Pressable>
           </View>
         ) : null}
         <EmbedWebView
           source={source}
           allowedHost={allowedHost}
           onLoadStart={() => setWebLoading(true)}
-          onLoadEnd={() => setWebLoading(false)}
-          onError={() => setWebError(true)}
+          onLoadEnd={handleLoadEnd}
+          onError={handleWebError}
           onMessage={onMessage}
           webRef={webRef}
         />
@@ -603,14 +1092,10 @@ export const PlayerView = ({
             <Text style={styles.ghostLabel}>Recargar</Text>
           </View>
         </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={() => setService(nextService.id)}>
-          <Text style={styles.ghostLabel}>Cambiar a {nextService.shortLabel}</Text>
-        </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={openExternal}>
-          <View style={styles.btnContent}>
-            <Ionicons name="open-outline" size={18} color={colors.text} />
-            <Text style={styles.ghostLabel}>Abrir fuera de la app</Text>
-          </View>
+        <Pressable
+          style={styles.ghostBtn}
+          onPress={() => selectServiceManual(nextServiceId(service))}>
+          <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
         </Pressable>
         <Pressable style={styles.ghostBtn} onPress={closePlayer}>
           <View style={styles.btnContent}>
@@ -619,15 +1104,10 @@ export const PlayerView = ({
           </View>
         </Pressable>
       </View>
-      {externalError ? (
-        <Text style={styles.warning}>
-          No se pudo abrir fuera de la app en este dispositivo.
-        </Text>
-      ) : null}
 
       <Text style={styles.help}>
-        ¿El video no carga o se congela? Prueba con el otro servicio. El video se ve solo
-        dentro de H!Play, salvo que lo abras fuera con el botón de arriba.
+        ¿El video no carga o se congela? Prueba con otro servidor. El video se ve solo dentro
+        de H!Play.
       </Text>
     </View>
   );
@@ -665,23 +1145,73 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
-  tvFullTitle: {
-    color: colors.text,
-    fontWeight: '800',
-    fontSize: 18,
+  tvHeaderSpacer: {
     flex: 1,
   },
-  tvFullWarning: {
+  // Aviso breve del inicio (v1.3.0): solo título, servidor y
+  // advertencia. Se va solo a los 5 s o al arrancar el video.
+  tvIntro: {
     position: 'absolute',
     top: 76,
     left: screenPad,
     right: screenPad,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
     backgroundColor: 'rgba(0,0,0,0.55)',
-    padding: 8,
+    padding: 12,
     borderRadius: 8,
+  },
+  tvIntroTitle: {
+    color: colors.text,
+    fontWeight: '800',
+    fontSize: 18,
+  },
+  tvIntroLine: {
+    color: colors.muted,
+    fontSize: 13,
+    marginTop: 4,
+  },
+  tvIntroWarning: {
+    color: '#ffcc00',
+    fontSize: 13,
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  tvIntroResume: {
+    color: colors.text,
+    fontSize: 13,
+    marginTop: 6,
+    lineHeight: 18,
+  },
+  tvAutoNotice: {
+    color: '#ffcc00',
+    fontSize: 13,
+    marginBottom: 8,
+    lineHeight: 18,
+  },
+  tvStallRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+    flexWrap: 'wrap',
+  },
+  tvServerNames: {
+    color: colors.muted,
+    fontSize: 12,
+    marginTop: 8,
+  },
+  // Línea fina de progreso (v1.3.0): visible siempre abajo en TV
+  // con datos reales, aunque los controles estén ocultos.
+  tvThinProgress: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 4,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+  },
+  tvThinFill: {
+    height: '100%',
+    backgroundColor: colors.red,
   },
   tvFullBottom: {
     position: 'absolute',
@@ -692,11 +1222,6 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 20,
     backgroundColor: 'rgba(0,0,0,0.65)',
-  },
-  tvFullServiceLine: {
-    color: colors.muted,
-    fontSize: 13,
-    marginBottom: 4,
   },
   header: {
     flexDirection: 'row',
@@ -740,6 +1265,17 @@ const styles = StyleSheet.create({
     color: '#ffcc00',
     lineHeight: 20,
     flex: 1,
+  },
+  autoNotice: {
+    color: '#ffcc00',
+    lineHeight: 20,
+    marginTop: 8,
+  },
+  resumeChip: {
+    color: colors.text,
+    fontSize: 13,
+    marginTop: 8,
+    lineHeight: 18,
   },
   frameWrap: {
     marginTop: 12,
@@ -809,9 +1345,17 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: 'center',
   },
+  serverBtnActive: {
+    borderColor: colors.red,
+    backgroundColor: '#2a1215',
+  },
   ghostLabel: {
     color: colors.text,
     fontWeight: '700',
+  },
+  serverLabelActive: {
+    color: colors.white,
+    fontWeight: '800',
   },
   help: {
     color: colors.muted,

@@ -41,13 +41,14 @@ export const HomeScreen = (): React.JSX.Element => {
   );
 
   const playItem = useCallback(
-    (item: TitleItem, season: number, episode: number): void => {
+    (item: TitleItem, season: number, episode: number, resumePosition = 0): void => {
       navigation.navigate('Player', {
         item,
         season,
         episode,
         service: settings.service,
         lang: settings.lang,
+        resumePosition,
       });
     },
     [navigation, settings],
@@ -68,6 +69,7 @@ export const HomeScreen = (): React.JSX.Element => {
         { id: h.id, type: h.type, title: h.title, poster: h.poster, year: '', rating: null, backdrop: null, overview: '' },
         h.season,
         h.episode,
+        h.position,
       );
     },
     [playItem],

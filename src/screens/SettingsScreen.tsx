@@ -96,7 +96,7 @@ export const SettingsScreen = (): React.JSX.Element => {
 
       <Text style={styles.sectionTitle}>Reproductor predeterminado</Text>
       <OptionRow
-        label="Servicio:"
+        label="Servidor:"
         options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
         selected={settings.service}
         onSelect={(v) => updateSettings({ service: String(v) })}
@@ -125,9 +125,9 @@ export const SettingsScreen = (): React.JSX.Element => {
         siempre en latino).
       </Text>
       <Text style={styles.text}>
-        El video se ve dentro de esta app; si un servicio va lento o se traba, cámbialo desde el
-        reproductor o ábrelo fuera de la app con su botón. Si un servicio no carga, cambia
-        al siguiente desde el reproductor.
+        El video se ve dentro de esta app; si un servidor va lento o se traba, el modo Auto
+        cambia solo al siguiente, o elígelo desde el reproductor. Si un servidor no carga,
+        cambia al siguiente desde el reproductor.
       </Text>
       <View style={{ height: 32 }} />
     </ScrollView>

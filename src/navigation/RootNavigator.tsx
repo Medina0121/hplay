@@ -34,7 +34,7 @@ import { SettingsScreen } from '../screens/SettingsScreen';
 export type RootStackParamList = {
   Tabs: undefined;
   Detail: { type: TitleType; id: number; title?: string };
-  Player: { item: TitleItem; season: number; episode: number; service: string; lang: string };
+  Player: { item: TitleItem; season: number; episode: number; service: string; lang: string; resumePosition?: number };
   Genre: { id: number; tipo: TitleType; name: string };
   History: undefined;
   Settings: undefined;

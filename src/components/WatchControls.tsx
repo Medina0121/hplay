@@ -68,7 +68,7 @@ export const WatchControls = ({
   return (
     <View>
       <OptionRow
-        label="Servicio:"
+        label="Servidor:"
         options={SERVICES.map((s) => ({ value: s.id, label: s.shortLabel }))}
         selected={service}
         onSelect={onServiceChange}

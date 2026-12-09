@@ -154,29 +154,37 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   // reproductor del propio embed sigue pidiendo su toque de play
   // en UnLimPlay (no documenta autoplay); en MovieMaster el
   // autoplay=1 arranca solo.
-  const playTv = useCallback((): void => {
-    if (!detail) {
-      return;
-    }
-    recordPlayback({
-      id: detail.id,
-      type: detail.type,
-      title: detail.title,
-      poster: detail.poster,
-      season: detail.type === 'tv' ? season : 1,
-      episode: detail.type === 'tv' ? episode : 1,
-      position: 0,
-      duration: 0,
-      lastWatched: new Date().toISOString(),
-    });
-    navigation.navigate('Player', {
-      item: detail,
-      season,
-      episode,
-      service,
-      lang,
-    });
-  }, [detail, season, episode, service, lang, navigation, recordPlayback]);
+  const playTv = useCallback(
+    (fromPosition: number): void => {
+      if (!detail) {
+        return;
+      }
+      recordPlayback({
+        id: detail.id,
+        type: detail.type,
+        title: detail.title,
+        poster: detail.poster,
+        season: detail.type === 'tv' ? season : 1,
+        episode: detail.type === 'tv' ? episode : 1,
+        position: 0,
+        duration: 0,
+        lastWatched: new Date().toISOString(),
+      });
+      navigation.navigate('Player', {
+        item: detail,
+        season,
+        episode,
+        service,
+        lang,
+        // Minuto guardado de "Continuar viendo" (0 = desde el
+        // inicio). Honesto: el embed no documenta cómo saltar a
+        // ese minuto por URL, así que el reproductor empieza desde
+        // el inicio y lo dice en pantalla (v1.3.0).
+        resumePosition: fromPosition,
+      });
+    },
+    [detail, season, episode, service, lang, navigation, recordPlayback],
+  );
 
   // Progreso guardado de este título (misma temporada/episodio):
   // para el botón "Continuar viendo" de la ficha de TV.
@@ -313,14 +321,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
             />
 
             <View style={styles.tvActions}>
-              <TvPressable style={styles.tvPlayBtn} onPress={playTv} hasTVPreferredFocus>
+              <TvPressable style={styles.tvPlayBtn} onPress={() => playTv(0)} hasTVPreferredFocus>
                 <View style={styles.btnContent}>
                   <Ionicons name="play" size={22} color={colors.white} />
                   <Text style={styles.tvPlayLabel}>Reproducir</Text>
                 </View>
               </TvPressable>
               {resumeEntry ? (
-                <TvPressable style={styles.tvGhostBtn} onPress={playTv}>
+                <TvPressable style={styles.tvGhostBtn} onPress={() => playTv(resumeEntry.position)}>
                   <View style={styles.btnContent}>
                     <Ionicons name="play-circle" size={20} color={colors.text} />
                     <Text style={styles.ghostLabel}>

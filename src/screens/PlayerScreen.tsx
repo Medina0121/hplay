@@ -11,7 +11,7 @@ import { PlayerView } from '../components/PlayerView';
 type Props = NativeStackScreenProps<RootStackParamList, 'Player'>;
 
 export const PlayerScreen = ({ route, navigation }: Props): React.JSX.Element => {
-  const { item, season, episode, service, lang } = route.params;
+  const { item, season, episode, service, lang, resumePosition } = route.params;
   return (
     <PlayerView
       item={item}
@@ -21,6 +21,7 @@ export const PlayerScreen = ({ route, navigation }: Props): React.JSX.Element =>
       initialLang={lang}
       layout="full"
       onClose={() => navigation.goBack()}
+      initialPosition={resumePosition ?? 0}
     />
   );
 };

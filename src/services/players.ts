@@ -7,13 +7,13 @@
 
 import type { TitleItem } from '../types';
 
-// Servicio 1 · MovieMaster (predeterminado). Latino con lang=LAT.
+// Servidor 1 · MovieMaster (predeterminado). Latino con lang=LAT.
 export const MOVIEMASTER = 'moviemaster';
 
-// Servicio 2 · UnLimPlay (respaldo).
+// Servidor 2 · UnLimPlay (respaldo).
 export const UNLIMPLAY = 'unlimplay';
 
-// Servicio 3 · VidSrc (respaldo). Agregado en v1.2.0 porque los
+// Servidor 3 · VidSrc (respaldo). Agregado en v1.2.0 porque los
 // dos primeros a veces van lentos o se traban: el contenido no
 // está en H!Play, está en servicios de terceros, así que la única
 // defensa real es tener otro servidor al que cambiar sin salir
@@ -35,14 +35,14 @@ export interface ServiceInfo {
 export const SERVICES: ServiceInfo[] = [
   {
     id: MOVIEMASTER,
-    label: 'Servicio 1 · MovieMaster',
+    label: 'Servidor 1 · MovieMaster',
     shortLabel: 'MovieMaster',
     note: 'Latino / ESP / SUB · En uso',
     warning: null,
   },
   {
     id: UNLIMPLAY,
-    label: 'Servicio 2 · UnLimPlay',
+    label: 'Servidor 2 · UnLimPlay',
     shortLabel: 'UnLimPlay',
     note: 'Respaldo · Puede congelarse al tocarlo en algunos dispositivos',
     warning:
@@ -50,7 +50,7 @@ export const SERVICES: ServiceInfo[] = [
   },
   {
     id: VIDSRC,
-    label: 'Servicio 3 · VidSrc',
+    label: 'Servidor 3 · VidSrc',
     shortLabel: 'VidSrc',
     note: 'Respaldo · Varios servidores por título',
     warning:
@@ -94,9 +94,17 @@ export const buildEmbedUrl = (
       : 'https://vidsrc.cc/v2/embed/movie/' + id;
   }
   const langParam = '?lang=' + (lang || 'LAT') + (autoplay ? '&autoplay=1' : '');
+  // skin=minimal (documentado en api.moviemaster.lat/docs): solo el
+  // vídeo y un botón central, sin la ficha con título, datos y
+  // sinopsis. Antes el embed mostraba su propia portada y H!Play
+  // pintaba su encabezado encima: doble interfaz encimada en TV
+  // (v1.2.0). Un valor desconocido lo ignora el reproductor, así
+  // que si MovieMaster cambia los estilos, simplemente vuelve la
+  // portada y no se rompe nada.
+  const skinParam = '&skin=minimal';
   return item.type === 'tv'
-    ? 'https://api.moviemaster.lat/e/tv/' + id + '/' + (season || 1) + '/' + (episode || 1) + langParam
-    : 'https://api.moviemaster.lat/e/movie/' + id + langParam;
+    ? 'https://api.moviemaster.lat/e/tv/' + id + '/' + (season || 1) + '/' + (episode || 1) + langParam + skinParam
+    : 'https://api.moviemaster.lat/e/movie/' + id + langParam + skinParam;
 };
 
 // Siguiente servicio en la lista (ciclo 1 → 2 → 3 → 1). Antes el

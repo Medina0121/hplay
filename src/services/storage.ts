@@ -16,6 +16,9 @@ export const HISTORY_STORE_KEY = 'hplay_history';
 export const MY_LIST_STORE_KEY = 'hplay_mylist';
 export const SETTINGS_STORE_KEY = 'hplay_settings';
 export const UNLOCK_STORE_KEY = 'hplay_unlocked';
+// Último servidor que funcionó por título (v1.3.0, modo Auto):
+// mapa clave `${type}:${id}:T${season}E${episode}` -> id de servicio.
+export const LAST_GOOD_STORE_KEY = 'hplay_last_good_server';
 
 export const getStoredKey = async (): Promise<string> => {
   try {
