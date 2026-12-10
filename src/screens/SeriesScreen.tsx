@@ -1,20 +1,27 @@
 // Página de Series: filas, géneros y cuadrícula densa con "Ver más".
 // Espejo de MoviesScreen para series.
+//
+// Quick win 1: la pantalla ES una FlatList virtualizada con 3
+// columnas (la cuadrícula es el cuerpo de la lista, no una lista
+// anidada dentro de un ScrollView). Ver MoviesScreen.
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { Genre, TitleItem } from '../types';
-import { colors, screenPad, spacing } from '../theme';
+import { cardGap, colors, screenPad, sizes, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { TitleRow } from '../components/TitleRow';
-import { TitleGrid } from '../components/TitleGrid';
+import { MovieCard } from '../components/MovieCard';
 import { getDiscoverPage, getPopularTvPage, getTvGenres } from '../services/tmdb';
 import { FAMILY_GENRE_IDS } from '../services/pinGate';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+const NUM_COLUMNS = 3;
+const GRID_GAP = cardGap;
 
 export const SeriesScreen = (): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
@@ -26,6 +33,16 @@ export const SeriesScreen = (): React.JSX.Element => {
   const [totalPages, setTotalPages] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
   const [gridError, setGridError] = useState<string | null>(null);
+  // Ancho real de la pantalla para repartirlo entre las 3
+  // columnas (misma fórmula que TitleGrid): en pantallas angostas
+  // el fijo de 122 no cabe y la tercera columna se cortaba.
+  const [listWidth, setListWidth] = useState(0);
+  const cardWidth = Math.min(
+    sizes.cardWidth,
+    listWidth > 0
+      ? Math.floor((listWidth - screenPad * 2 - (NUM_COLUMNS - 1) * GRID_GAP) / NUM_COLUMNS)
+      : sizes.cardWidth,
+  );
 
   useEffect(() => {
     const load = async (): Promise<void> => {
@@ -85,46 +102,74 @@ export const SeriesScreen = (): React.JSX.Element => {
     [navigation],
   );
 
+  const goToGenre = useCallback(
+    (g: Genre): void => {
+      navigation.navigate('Genre', { id: g.id, tipo: 'tv', name: g.name });
+    },
+    [navigation],
+  );
+
   return (
-    <ScrollView style={styles.container}>
-      <Text style={styles.title}>Series</Text>
-      <Text style={styles.subtitle}>Series populares y en tendencia, con temporadas y episodios.</Text>
+    <View style={styles.container} onLayout={(e) => setListWidth(e.nativeEvent.layout.width)}>
+      <FlatList
+        data={items}
+        numColumns={NUM_COLUMNS}
+        removeClippedSubviews
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        initialNumToRender={9}
+        keyExtractor={(it) => it.type + '-' + it.id}
+        columnWrapperStyle={styles.row}
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={
+          <>
+            <Text style={styles.title}>Series</Text>
+            <Text style={styles.subtitle}>Series populares y en tendencia, con temporadas y episodios.</Text>
 
-      <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} />
-      <TitleRow
-        title="Tendencias en series"
-        items={catalog.trending.filter((t) => t.type === 'tv')}
-        onSelect={goToDetail}
-      />
+            {genres.length > 0 ? (
+              <View style={styles.genres}>
+                <Text style={styles.genresTitle}>Explorar por género</Text>
+                <View style={styles.chips}>
+                  {genres.map((g) => (
+                    <Pressable key={g.id} style={styles.chip} onPress={() => goToGenre(g)}>
+                      <Text style={styles.chipText}>{g.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
 
-      <TitleGrid
-        title="Todas las series"
-        items={items}
-        onSelect={goToDetail}
-        onLoadMore={loadMore}
-        hasMore={page < totalPages}
-        loadingMore={loadingMore}
-        emptyText={gridError || 'Cargando series…'}
-      />
-      {gridError ? <Text style={styles.error}>{gridError}</Text> : null}
+            <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} />
+            <TitleRow
+              title="Tendencias en series"
+              items={catalog.trending.filter((t) => t.type === 'tv')}
+              onSelect={goToDetail}
+            />
 
-      {genres.length > 0 ? (
-        <View style={styles.genres}>
-          <Text style={styles.genresTitle}>Explorar por género</Text>
-          <View style={styles.chips}>
-            {genres.map((g) => (
-              <Pressable
-                key={g.id}
-                style={styles.chip}
-                onPress={() => navigation.navigate('Genre', { id: g.id, tipo: 'tv', name: g.name })}>
-                <Text style={styles.chipText}>{g.name}</Text>
+            <Text style={styles.gridTitle}>Todas las series</Text>
+          </>
+        }
+        renderItem={({ item }) => (
+          <MovieCard item={item} onSelect={goToDetail} width={cardWidth} />
+        )}
+        ListEmptyComponent={
+          <Text style={styles.empty}>{gridError || 'Cargando series…'}</Text>
+        }
+        ListFooterComponent={
+          <>
+            {gridError ? <Text style={styles.error}>{gridError}</Text> : null}
+            {page < totalPages && items.length > 0 ? (
+              <Pressable style={styles.moreBtn} onPress={loadMore} disabled={loadingMore}>
+                <Text style={styles.moreLabel}>
+                  {loadingMore ? 'Cargando…' : 'Ver más'}
+                </Text>
               </Pressable>
-            ))}
-          </View>
-        </View>
-      ) : null}
-      <View style={{ height: 24 }} />
-    </ScrollView>
+            ) : null}
+            <View style={{ height: 24 }} />
+          </>
+        }
+      />
+    </View>
   );
 };
 
@@ -132,6 +177,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
+  },
+  content: {
+    paddingBottom: 24,
+  },
+  row: {
+    justifyContent: 'flex-start',
+    gap: GRID_GAP,
+    marginBottom: 14,
+    paddingHorizontal: screenPad,
   },
   title: {
     color: colors.text,
@@ -145,10 +199,38 @@ const styles = StyleSheet.create({
     paddingHorizontal: screenPad,
     marginTop: 4,
   },
+  gridTitle: {
+    color: colors.text,
+    fontSize: sizes.titleFont,
+    fontWeight: '800',
+    paddingHorizontal: screenPad,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+  },
+  empty: {
+    color: colors.muted,
+    paddingHorizontal: screenPad,
+    marginTop: spacing.lg,
+  },
   error: {
     color: colors.muted,
     paddingHorizontal: screenPad,
     marginTop: 8,
+  },
+  moreBtn: {
+    backgroundColor: colors.bgSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 999,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: screenPad,
+    marginTop: 4,
+  },
+  moreLabel: {
+    color: colors.text,
+    fontWeight: '700',
   },
   genres: {
     marginTop: spacing.lg,

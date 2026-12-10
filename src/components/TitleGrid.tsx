@@ -4,8 +4,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { TitleItem } from '../types';
-import { colors, isTV, screenPad, sizes, spacing } from '../theme';
-import { MovieCard } from './MovieCard';
+import { cardGap, colors, isTV, screenPad, sizes, spacing } from '../theme';
+import { MovieCard, cardHeightForWidth } from './MovieCard';
 
 interface Props {
   title?: string;
@@ -24,7 +24,7 @@ interface Props {
 }
 
 const numColumns = isTV ? 5 : 3;
-const GRID_GAP = 10;
+const GRID_GAP = cardGap;
 
 export const TitleGrid = React.memo(({
   title,
@@ -52,6 +52,31 @@ export const TitleGrid = React.memo(({
       : sizes.cardWidth;
   const cardWidth = Math.min(sizes.cardWidth, measured);
 
+  // Paginación local (quick win 1): sin scroll propio, la
+  // cuadrícula vive dentro del ScrollView padre y monta TODAS
+  // sus tarjetas a la vez (removeClippedSubviews no se puede
+  // encender ahí: dejaría huecos al mover el padre). Se muestran
+  // 30 como mucho y "Ver más" añade 30 sin desmontar nada. Si la
+  // lista se achica (nueva búsqueda, otro título), el tope vuelve
+  // a 30. Con scroll propio no hay tope local: pagina el servidor
+  // (Búsqueda, "Ver más" de siempre).
+  const [shown, setShown] = useState(30);
+  const [prevItemsLen, setPrevItemsLen] = useState(items.length);
+  if (items.length !== prevItemsLen) {
+    setPrevItemsLen(items.length);
+    if (items.length < prevItemsLen) {
+      setShown(30);
+    }
+  }
+  const visibleItems = scrollable ? items : items.slice(0, shown);
+  const hasLocalMore = !scrollable && items.length > shown;
+
+  // Alto de cada fila para getItemLayout (quick win 6): póster
+  // 2:3 (+ texto debajo en Fase 2) y el margen entre filas. El
+  // encabezado vive fuera de la FlatList, así que los offsets
+  // cuadran con el contenido de la lista.
+  const rowHeight = cardHeightForWidth(cardWidth) + 14;
+
   return (
     <View
       style={[styles.section, scrollable && styles.sectionScrollable]}
@@ -61,7 +86,7 @@ export const TitleGrid = React.memo(({
         <Text style={styles.muted}>{emptyText || 'No hay títulos por aquí.'}</Text>
       ) : (
         <FlatList
-          data={items}
+          data={visibleItems}
           numColumns={numColumns}
           scrollEnabled={Boolean(scrollable)}
           // Con teclado abierto (búsqueda), el primer toque en una
@@ -74,13 +99,21 @@ export const TitleGrid = React.memo(({
           maxToRenderPerBatch={8}
           windowSize={7}
           initialNumToRender={9}
+          getItemLayout={(_data, index) => {
+            const row = Math.floor(index / numColumns);
+            return { length: rowHeight, offset: rowHeight * row, index };
+          }}
           keyExtractor={(it) => it.type + '-' + it.id}
           columnWrapperStyle={styles.row}
           renderItem={({ item }) => (
             <MovieCard item={item} onSelect={onSelect} width={cardWidth} />
           )}
           ListFooterComponent={
-            hasMore ? (
+            hasLocalMore ? (
+              <Pressable style={styles.moreBtn} onPress={() => setShown((s) => s + 30)}>
+                <Text style={styles.moreLabel}>Ver más</Text>
+              </Pressable>
+            ) : hasMore ? (
               <Pressable
                 style={styles.moreBtn}
                 onPress={onLoadMore}
@@ -130,7 +163,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgSoft,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
+    borderRadius: 999,
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',

@@ -9,10 +9,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { TitleItem } from '../types';
-import { colors, screenPad, sizes, spacing } from '../theme';
+import { colors, isTV, screenPad, sizes, spacing, violetGradientColors } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { TitleGrid } from '../components/TitleGrid';
 import { TvPressable } from '../components/TvFocus';
@@ -179,12 +180,27 @@ export const TonightScreen = (): React.JSX.Element => {
       </Text>
 
       <View style={styles.actions}>
+        {/* "Elegir al azar" en píldora con degradado violeta →
+            rosa (Neón cine, solo celular): en TV sigue rojo. */}
         <TvPressable
           style={[styles.actionBtn, styles.randomBtn]}
           onPress={pickRandom}
           accessibilityLabel="Elegir al azar">
-          <Ionicons name="shuffle" size={20} color={colors.white} />
-          <Text style={styles.actionLabel}>Elegir al azar</Text>
+          {isTV ? (
+            <>
+              <Ionicons name="shuffle" size={20} color={colors.white} />
+              <Text style={styles.actionLabel}>Elegir al azar</Text>
+            </>
+          ) : (
+            <LinearGradient
+              colors={violetGradientColors}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.actionGradient}>
+              <Ionicons name="shuffle" size={20} color={colors.white} />
+              <Text style={styles.actionLabel}>Elegir al azar</Text>
+            </LinearGradient>
+          )}
         </TvPressable>
         <TvPressable
           style={[styles.actionBtn, styles.otherBtn]}
@@ -224,22 +240,61 @@ export const TonightScreen = (): React.JSX.Element => {
               <Text style={styles.pickedName} numberOfLines={3}>
                 {picked.title}
               </Text>
-              <Text style={styles.pickedMeta}>
-                {picked.type === 'tv' ? 'Serie' : 'Película'}
-                {picked.year ? ' · ' + picked.year : ''}
-                {picked.rating ? ' · ★ ' + picked.rating : ''}
-              </Text>
+              {/* Meta en píldoras (Neón cine, solo celular): en TV
+                  sigue la línea de texto de siempre. */}
+              {isTV ? (
+                <Text style={styles.pickedMeta}>
+                  {picked.type === 'tv' ? 'Serie' : 'Película'}
+                  {picked.year ? ' · ' + picked.year : ''}
+                  {picked.rating ? ' · ★ ' + picked.rating : ''}
+                </Text>
+              ) : (
+                <View style={styles.pickedPills}>
+                  <View style={styles.pickedPill}>
+                    <Text style={styles.pickedPillText}>
+                      {picked.type === 'tv' ? 'Serie' : 'Película'}
+                    </Text>
+                  </View>
+                  {picked.year ? (
+                    <View style={styles.pickedPill}>
+                      <Text style={styles.pickedPillText}>{picked.year}</Text>
+                    </View>
+                  ) : null}
+                  {picked.rating ? (
+                    <View style={styles.pickedPill}>
+                      <Text style={[styles.pickedPillText, styles.pickedPillGold]}>
+                        ★ {picked.rating}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              )}
               {picked.overview ? (
-                <Text style={styles.pickedOverview} numberOfLines={4}>
+                <Text style={styles.pickedOverview} numberOfLines={isTV ? 4 : 3}>
                   {picked.overview}
                 </Text>
               ) : null}
-              <View style={styles.pickedButtons}>
-                <GradientButton label="▶ Reproducir" onPress={playPicked} />
-                <TvPressable style={styles.detailBtn} onPress={openPickedDetail}>
-                  <Text style={styles.detailLabel}>Ver ficha</Text>
-                </TvPressable>
-              </View>
+              {/* Tarjeta héroe (Neón cine, solo celular): "Ver
+                  ficha" con degradado y "Reproducir" en rojo. En
+                  TV quedan los botones de siempre. */}
+              {isTV ? (
+                <View style={styles.pickedButtons}>
+                  <GradientButton label="▶ Reproducir" onPress={playPicked} />
+                  <TvPressable style={styles.detailBtn} onPress={openPickedDetail}>
+                    <Text style={styles.detailLabel}>Ver ficha</Text>
+                  </TvPressable>
+                </View>
+              ) : (
+                <View style={styles.pickedButtons}>
+                  <GradientButton label="Ver ficha" onPress={openPickedDetail} />
+                  <TvPressable style={styles.playRedBtn} onPress={playPicked}>
+                    <View style={styles.btnContent}>
+                      <Ionicons name="play" size={18} color={colors.white} />
+                      <Text style={styles.playRedLabel}>Reproducir</Text>
+                    </View>
+                  </TvPressable>
+                </View>
+              )}
             </View>
           </View>
         </View>
@@ -279,13 +334,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderRadius: 10,
+    borderRadius: isTV ? 10 : 999,
     minHeight: 52,
     borderWidth: 1,
+    overflow: 'hidden',
   },
   randomBtn: {
     backgroundColor: colors.red,
     borderColor: colors.red,
+  },
+  // El degradado violeta → rosa rellena el botón en celular.
+  actionGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 52,
+    paddingHorizontal: 12,
   },
   otherBtn: {
     backgroundColor: colors.bgSoft,
@@ -317,13 +383,25 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: spacing.lg,
   },
+  // Tarjeta héroe (Neón cine, solo celular): superficie
+  // elevada con borde y sombra. En TV sigue la tarjeta gris con
+  // borde cian de siempre.
   picked: {
-    backgroundColor: colors.bgSoft,
+    backgroundColor: isTV ? colors.bgSoft : colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.cyan,
-    borderRadius: 12,
+    borderColor: isTV ? colors.cyan : colors.border,
+    borderRadius: isTV ? 12 : 16,
     padding: spacing.lg,
     marginTop: spacing.lg,
+    ...(isTV
+      ? null
+      : {
+          elevation: 4,
+          shadowColor: '#000000',
+          shadowOpacity: 0.25,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 2 },
+        }),
   },
   pickedTitle: {
     color: colors.cyan,
@@ -356,12 +434,34 @@ const styles = StyleSheet.create({
   },
   pickedName: {
     color: colors.text,
-    fontSize: sizes.titleFont,
-    fontWeight: '800',
+    fontSize: isTV ? sizes.titleFont : 22,
+    fontWeight: isTV ? '800' : '900',
   },
   pickedMeta: {
     color: colors.muted,
     marginTop: 4,
+  },
+  pickedPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  pickedPill: {
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  pickedPillText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pickedPillGold: {
+    color: colors.gold,
   },
   pickedOverview: {
     color: colors.muted,
@@ -384,5 +484,23 @@ const styles = StyleSheet.create({
   detailLabel: {
     color: colors.text,
     fontWeight: '700',
+  },
+  // "Reproducir" en rojo, en píldora (Neón cine, solo celular).
+  playRedBtn: {
+    backgroundColor: colors.red,
+    borderRadius: 999,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  playRedLabel: {
+    color: colors.white,
+    fontWeight: '800',
+    fontSize: 16,
   },
 });

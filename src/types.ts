@@ -132,6 +132,23 @@ export interface NextEpisodeInfo {
   name: string;
 }
 
+// Proveedores de "Dónde ver" (TMDB/JustWatch, v1.7.0): solo
+// informativo en la ficha, sin navegación. logo es el logo_path
+// de TMDB (null si no trae).
+export interface WatchProvider {
+  id: number;
+  name: string;
+  logo: string | null;
+}
+
+// Proveedores de México (MX) por tipo: flatrate = streaming,
+// rent = alquiler, buy = compra.
+export interface WatchProviders {
+  flatrate: WatchProvider[];
+  rent: WatchProvider[];
+  buy: WatchProvider[];
+}
+
 export interface TvNextEpisode {
   id: number;
   name: string;

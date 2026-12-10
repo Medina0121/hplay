@@ -11,7 +11,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   ScrollView,
@@ -22,12 +21,14 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { Genre, PersonResult, TitleItem, TitleType } from '../types';
-import { colors, screenPad, spacing } from '../theme';
+import { colors, gradientColors, screenPad, spacing } from '../theme';
 import { TitleGrid } from '../components/TitleGrid';
+import { Skeleton } from '../components/MovieCard';
 import { ErrorBox } from '../components/ErrorBox';
 import { TvPressable } from '../components/TvFocus';
 import { useApp } from '../state/AppProvider';
@@ -71,8 +72,46 @@ const Chip = ({
     style={[styles.chip, active && styles.chipActive]}
     onPress={onPress}
     accessibilityState={{ selected: active }}>
-    <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>{label}</Text>
+    {active ? (
+      // Chip activo con degradado y texto blanco (Neón cine).
+      <LinearGradient
+        colors={gradientColors}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={styles.chipGradient}>
+        <Text style={[styles.chipLabel, styles.chipLabelActive]}>{label}</Text>
+      </LinearGradient>
+    ) : (
+      <Text style={styles.chipLabel}>{label}</Text>
+    )}
   </Pressable>
+);
+
+// Esqueletos de carga (quick win 7): cuadrícula de tarjetas con
+// pulso, en vez de "Buscando…" / "Descubriendo…".
+const GridSkeleton = (): React.JSX.Element => (
+  <View style={styles.skeletonGrid}>
+    {[0, 1, 2, 3, 4, 5].map((i) => (
+      <View key={i} style={styles.skeletonCard}>
+        <Skeleton width="100%" height={165} radius={10} />
+        <Skeleton width="80%" height={12} />
+      </View>
+    ))}
+  </View>
+);
+
+const PeopleSkeleton = (): React.JSX.Element => (
+  <View style={styles.skeletonPeople}>
+    {[0, 1].map((i) => (
+      <View key={i} style={styles.skeletonPersonRow}>
+        <Skeleton width={56} height={84} radius={8} />
+        <View style={styles.skeletonPersonText}>
+          <Skeleton width={140} height={16} />
+          <Skeleton width={100} height={12} />
+        </View>
+      </View>
+    ))}
+  </View>
 );
 
 export const SearchScreen = (): React.JSX.Element => {
@@ -405,7 +444,12 @@ export const SearchScreen = (): React.JSX.Element => {
   // hacen scroll debajo de ella.
   return (
     <View style={[styles.container, { paddingTop: insets.top + spacing.lg }]}>
-      <View style={styles.searchRow}>
+      {/* Campo en píldora (Neón cine): lupa dentro a la izquierda
+          y botón de limpiar "×" dentro a la derecha. La búsqueda
+          corre sola al escribir (debounce) o con Enter: ya no hay
+          botón de buscar aparte. */}
+      <View style={styles.searchPill}>
+        <Ionicons name="search" size={20} color={colors.muted} />
         <TextInput
           style={styles.input}
           value={query}
@@ -419,15 +463,12 @@ export const SearchScreen = (): React.JSX.Element => {
           autoCorrect={false}
           onSubmitEditing={() => (mode === 'person' ? runPersonSearch(query) : runSearch(query))}
         />
-        <Pressable
-          style={styles.searchBtn}
-          onPress={() => (mode === 'person' ? runPersonSearch(query) : runSearch(query))}
-          accessibilityLabel="Buscar">
-          <Ionicons name="search" size={20} color={colors.text} />
-        </Pressable>
         {query ? (
-          <Pressable style={styles.clearBtn} onPress={() => updateQuery('')}>
-            <Text style={styles.clearText}>Limpiar</Text>
+          <Pressable
+            style={styles.clearX}
+            onPress={() => updateQuery('')}
+            accessibilityLabel="Limpiar búsqueda">
+            <Text style={styles.clearXText}>×</Text>
           </Pressable>
         ) : null}
       </View>
@@ -440,7 +481,7 @@ export const SearchScreen = (): React.JSX.Element => {
       {mode === 'title' && !showingTextResults ? (
         <View style={styles.filters}>
           <View style={styles.filterRow}>
-            <Text style={styles.filterLabel}>Tipo</Text>
+            <Text style={styles.filterLabel}>TIPO</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <Chip
                 label="Películas"
@@ -461,7 +502,7 @@ export const SearchScreen = (): React.JSX.Element => {
             </ScrollView>
           </View>
           <View style={styles.filterRow}>
-            <Text style={styles.filterLabel}>Año</Text>
+            <Text style={styles.filterLabel}>AÑO</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <Chip label="Todos" active={year === 'Todos'} onPress={() => setYear('Todos')} />
               {YEARS.map((y) => (
@@ -470,7 +511,7 @@ export const SearchScreen = (): React.JSX.Element => {
             </ScrollView>
           </View>
           <View style={styles.filterRow}>
-            <Text style={styles.filterLabel}>Rating</Text>
+            <Text style={styles.filterLabel}>RATING</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {RATINGS.map((r) => (
                 <Chip
@@ -490,7 +531,7 @@ export const SearchScreen = (): React.JSX.Element => {
             </Text>
           ) : (
             <View style={styles.filterRow}>
-              <Text style={styles.filterLabel}>Género</Text>
+              <Text style={styles.filterLabel}>GÉNERO</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <Chip label="Todos" active={genreId === 0} onPress={() => setGenreId(0)} />
                 {genres.map((g) => (
@@ -505,7 +546,7 @@ export const SearchScreen = (): React.JSX.Element => {
             </View>
           )}
           <View style={styles.filterRow}>
-            <Text style={styles.filterLabel}>Orden</Text>
+            <Text style={styles.filterLabel}>ORDEN</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {SORTS.map((s) => (
                 <Chip
@@ -521,10 +562,16 @@ export const SearchScreen = (): React.JSX.Element => {
             style={styles.luckyBtn}
             onPress={luckyPick}
             accessibilityLabel="Me siento con suerte">
-            <Ionicons name="shuffle" size={20} color={colors.white} />
-            <Text style={styles.luckyLabel}>
-              {luckyLoading ? 'Eligiendo…' : 'Me siento con suerte'}
-            </Text>
+            <LinearGradient
+              colors={gradientColors}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.luckyGradient}>
+              <Ionicons name="shuffle" size={20} color={colors.white} />
+              <Text style={styles.luckyLabel}>
+                {luckyLoading ? 'Eligiendo…' : 'Me siento con suerte'}
+              </Text>
+            </LinearGradient>
           </TvPressable>
           {luckyError ? <Text style={styles.luckyError}>{luckyError}</Text> : null}
         </View>
@@ -552,10 +599,7 @@ export const SearchScreen = (): React.JSX.Element => {
               )}
             </>
           ) : peopleStatus === 'loading' ? (
-            <View style={styles.loadingRow}>
-              <ActivityIndicator color={colors.text} />
-              <Text style={styles.muted}>Buscando personas…</Text>
-            </View>
+            <PeopleSkeleton />
           ) : peopleStatus === 'error' && peopleError ? (
             <ErrorBox
               title="La búsqueda de personas falló"
@@ -613,12 +657,7 @@ export const SearchScreen = (): React.JSX.Element => {
         </View>
       ) : showingTextResults ? (
         <View style={styles.resultsArea}>
-          {status === 'loading' ? (
-            <View style={styles.loadingRow}>
-              <ActivityIndicator color={colors.text} />
-              <Text style={styles.muted}>Buscando…</Text>
-            </View>
-          ) : null}
+          {status === 'loading' ? <GridSkeleton /> : null}
           {status === 'error' && error ? (
             <ErrorBox
               title="La búsqueda falló"
@@ -642,12 +681,7 @@ export const SearchScreen = (): React.JSX.Element => {
         </View>
       ) : (
         <View style={styles.resultsArea}>
-          {discoverStatus === 'loading' ? (
-            <View style={styles.loadingRow}>
-              <ActivityIndicator color={colors.text} />
-              <Text style={styles.muted}>Descubriendo…</Text>
-            </View>
-          ) : null}
+          {discoverStatus === 'loading' ? <GridSkeleton /> : null}
           {discoverStatus === 'error' && discoverError ? (
             <ErrorBox
               title="No se pudo descubrir"
@@ -683,40 +717,34 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     padding: screenPad,
   },
-  searchRow: {
+  searchPill: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
     alignItems: 'center',
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    minHeight: 52,
   },
   input: {
     flex: 1,
-    backgroundColor: colors.black,
     color: colors.text,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 12,
     minHeight: 48,
     fontSize: 16,
   },
-  searchBtn: {
-    backgroundColor: colors.bgSoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    minWidth: 48,
-    minHeight: 48,
+  clearX: {
+    minWidth: 32,
+    minHeight: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  clearBtn: {
-    minHeight: 48,
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-  },
-  clearText: {
-    color: colors.cyan,
+  clearXText: {
+    color: colors.muted,
+    fontSize: 22,
     fontWeight: '700',
+    lineHeight: 24,
   },
   modeRow: {
     flexDirection: 'row',
@@ -733,10 +761,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
+    overflow: 'hidden',
   },
   chipActive: {
-    borderColor: colors.cyan,
-    backgroundColor: '#1a2b33',
+    borderWidth: 0,
+    paddingHorizontal: 0,
+  },
+  // El degradado del chip activo rellena el Pressable.
+  chipGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    minHeight: 36,
   },
   chipLabel: {
     color: colors.muted,
@@ -744,7 +782,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   chipLabelActive: {
-    color: colors.text,
+    color: colors.white,
     fontWeight: '800',
   },
   filters: {
@@ -757,20 +795,26 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterLabel: {
-    color: colors.text,
-    fontWeight: '700',
+    color: colors.muted,
+    fontWeight: '800',
+    fontSize: 11,
+    letterSpacing: 1,
     width: 52,
-    fontSize: 14,
   },
   luckyBtn: {
+    borderRadius: 999,
+    overflow: 'hidden',
+    minHeight: 52,
+    marginTop: 4,
+  },
+  luckyGradient: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: colors.red,
-    borderRadius: 10,
-    minHeight: 48,
-    marginTop: 4,
+    minHeight: 52,
+    paddingHorizontal: 18,
   },
   luckyLabel: {
     color: colors.white,
@@ -790,11 +834,27 @@ const styles = StyleSheet.create({
   resultsArea: {
     flex: 1,
   },
-  loadingRow: {
+  skeletonGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: spacing.lg,
+  },
+  skeletonCard: {
+    width: '31%',
+    gap: 8,
+  },
+  skeletonPeople: {
+    gap: 8,
+    marginTop: spacing.lg,
+  },
+  skeletonPersonRow: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+  },
+  skeletonPersonText: {
+    gap: 8,
   },
   muted: {
     color: colors.muted,
@@ -831,7 +891,7 @@ const styles = StyleSheet.create({
   personPhoto: {
     width: 56,
     height: 84,
-    borderRadius: 8,
+    borderRadius: 12,
     backgroundColor: colors.bgCard,
   },
   noPhoto: {

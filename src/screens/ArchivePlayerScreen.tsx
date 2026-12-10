@@ -8,33 +8,43 @@
 // por identifier (desde la fila de Inicio). Sin mp4, no hay video
 // que poner: se dice y no se finge nada.
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { colors, isTV, screenPad, spacing, tvSafeBottom, tvSafeTop } from '../theme';
 import { TvPressable } from '../components/TvFocus';
+import { ExternalCastControls } from '../components/CastButton';
 import { getArchiveMp4 } from '../services/archive';
+import type { ExternalCastMedia } from '../services/externalCast';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ArchivePlayer'>;
 
 // El reproductor en sí: con la URL ya resuelta. Vive aparte para
 // que useVideoPlayer reciba una fuente estable y el reintento
-// remonte el reproductor con una key nueva.
+// remonte el reproductor con una key nueva. `suspended` pausa el
+// video local mientras se reproduce en otra TV (Chromecast/DLNA).
 const ArchiveVideo = ({
   uri,
+  suspended,
   onRetry,
   onClose,
 }: {
   uri: string;
+  suspended: boolean;
   onRetry: () => void;
   onClose: () => void;
 }): React.JSX.Element => {
   const player = useVideoPlayer(uri, (p) => {
     p.play();
   });
+  useEffect(() => {
+    if (suspended) {
+      player.pause();
+    }
+  }, [suspended, player]);
   // status: 'idle' | 'loading' | 'readyToPlay' | 'error' (expo-video
   // SDK 58). 'error' es la señal de que el mp4 no cargó.
   const { status } = useEvent(player, 'statusChange', { status: player.status });
@@ -123,6 +133,23 @@ export const ArchivePlayerScreen = ({ route, navigation }: Props): React.JSX.Ele
     setAttempt((a) => a + 1);
   };
 
+  // Enviar a TV (Chromecast/DLNA, solo Cine libre): mientras la
+  // película suena en otra TV, el video local queda en pausa para
+  // no sonar dos veces.
+  const [externalActive, setExternalActive] = useState(false);
+  const handleCastingChange = useCallback((active: boolean) => {
+    setExternalActive(active);
+  }, []);
+  // Póster para el receptor de Chromecast: miniatura oficial de
+  // Archive.org para este identificador.
+  const castMedia: ExternalCastMedia | null = url
+    ? {
+        url,
+        title,
+        posterUrl: `https://archive.org/services/img/${identifier}`,
+      }
+    : null;
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -155,8 +182,22 @@ export const ArchivePlayerScreen = ({ route, navigation }: Props): React.JSX.Ele
           </TvPressable>
         </View>
       ) : (
-        <ArchiveVideo key={attempt} uri={url} onRetry={retry} onClose={close} />
+        <ArchiveVideo
+          key={attempt}
+          uri={url}
+          suspended={externalActive}
+          onRetry={retry}
+          onClose={close}
+        />
       )}
+      {externalActive ? (
+        <Text style={styles.castingNote}>
+          Reproduciendo en la TV · el video local está en pausa.
+        </Text>
+      ) : null}
+      {url && !isTV ? (
+        <ExternalCastControls media={castMedia} onCastingChange={handleCastingChange} />
+      ) : null}
       <Text style={styles.note}>
         Película clásica de dominio público de Archive.org. No es un estreno.
       </Text>
@@ -259,6 +300,14 @@ const styles = StyleSheet.create({
   note: {
     color: colors.muted,
     fontSize: 13,
+    textAlign: 'center',
+    paddingHorizontal: screenPad,
+    paddingTop: 12,
+  },
+  castingNote: {
+    color: colors.cyan,
+    fontSize: 13,
+    fontWeight: '700',
     textAlign: 'center',
     paddingHorizontal: screenPad,
     paddingTop: 12,

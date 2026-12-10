@@ -17,18 +17,23 @@ import type {
   TitleType,
   TrailerInfo,
   TvNextEpisode,
+  WatchProvider,
+  WatchProviders,
 } from '../types';
 import { getStoredKey, saveStoredKey } from './storage';
 
 // Base de la API y de las imágenes de TMDB.
-// Tamaños elegidos para el Mirati (1 GB RAM): el póster se pide en
-// w342 (las tarjetas miden 122-168 px; w500 era 3-4 veces más
-// píxel del necesario y cada pantalla cargaba decenas a la vez) y
-// el backdrop en w780 (antes era "original", varios MB por imagen,
-// y en la TV el héroe quedaba negro porque no terminaba de
-// decodificar). Un solo tamaño por tipo = una sola descarga en
-// caché para todas las pantallas.
+// Tamaños elegidos para el Mirati (1 GB RAM) y el celular: el
+// póster se pide en w185 por defecto (las tarjetas miden 122-168
+// px; w342 era el doble de píxel del necesario y cada pantalla
+// cargaba decenas a la vez). w342 solo en la ficha de Detalle
+// (su póster grande lo pide explícito) y el backdrop en w780
+// (antes era "original", varios MB por imagen, y en la TV el
+// héroe quedaba negro porque no terminaba de decodificar). Un
+// solo tamaño por tipo = una sola descarga en caché para todas
+// las pantallas.
 export const TMDB_BASE = 'https://api.themoviedb.org/3';
+export const IMG_W45 = 'https://image.tmdb.org/t/p/w45';
 export const IMG_W185 = 'https://image.tmdb.org/t/p/w185';
 export const IMG_W342 = 'https://image.tmdb.org/t/p/w342';
 export const IMG_W500 = 'https://image.tmdb.org/t/p/w500';
@@ -147,6 +152,7 @@ const relatedCache = new Map<string, TitleItem[]>();
 const episodesCache = new Map<string, EpisodeInfo[]>();
 const videosCache = new Map<string, TrailerInfo | null>();
 const nextEpisodeCache = new Map<number, TvNextEpisode>();
+const providersCache = new Map<string, WatchProviders>();
 
 // ---- Ayudas para normalizar datos ----
 export const normalizeItem = (raw: any, type?: TitleType): TitleItem => ({
@@ -161,7 +167,7 @@ export const normalizeItem = (raw: any, type?: TitleType): TitleItem => ({
 });
 
 export const posterUrl = (path: string | null, size?: string): string =>
-  path ? (size || IMG_W342) + path : '';
+  path ? (size || IMG_W185) + path : '';
 
 export const backdropUrl = (path: string | null, size?: string): string =>
   path ? (size || IMG_W780) + path : '';
@@ -374,6 +380,39 @@ export const getVideos = async (type: TitleType, id: number): Promise<TrailerInf
     : null;
   videosCache.set(cacheKey, trailer);
   return trailer;
+};
+
+// "Dónde ver" (v1.7.0, Ola 4D): proveedores de México (MX,
+// datos JustWatch) por tipo: flatrate = streaming, rent =
+// alquiler, buy = compra. Solo informativo; si TMDB no trae
+// nada para ese título, los tres grupos quedan vacíos y la
+// sección no se muestra. Con caché en memoria como getRelated.
+// Solo se devuelven proveedores con logo: sin logo no hay nada
+// que pintar en la ficha.
+export const getWatchProviders = async (type: TitleType, id: number): Promise<WatchProviders> => {
+  const cacheKey = type + ':' + id;
+  const cached = providersCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+  const base = type === 'tv' ? '/tv/' : '/movie/';
+  const data = await tmdbFetch(base + id + '/watch/providers');
+  const mx = (data.results || {}).MX || {};
+  const pick = (list: any[]): WatchProvider[] =>
+    (list || [])
+      .filter((p: any) => p.logo_path)
+      .map((p: any) => ({
+        id: p.provider_id,
+        name: p.provider_name || '',
+        logo: p.logo_path || null,
+      }));
+  const providers: WatchProviders = {
+    flatrate: pick(mx.flatrate),
+    rent: pick(mx.rent),
+    buy: pick(mx.buy),
+  };
+  providersCache.set(cacheKey, providers);
+  return providers;
 };
 
 // Búsqueda de personas (actores/actrices) por nombre: devuelve cada

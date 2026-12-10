@@ -14,12 +14,15 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
+import type { NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import type { TitleItem, TitleType } from '../types';
-import { colors, isTV, tvSafeTop } from '../theme';
+import { colors, gradientColors, isTV, tvSafeTop } from '../theme';
 import { HomeScreen } from '../screens/HomeScreen';
 import { MoviesScreen } from '../screens/MoviesScreen';
 import { SeriesScreen } from '../screens/SeriesScreen';
@@ -34,9 +37,14 @@ import { TonightScreen } from '../screens/TonightScreen';
 import { ArchivePlayerScreen } from '../screens/ArchivePlayerScreen';
 import { TrailerScreen } from '../screens/TrailerScreen';
 import { PinScreen } from '../screens/PinScreen';
+import { PairTvScreen } from '../screens/PairTvScreen';
+import { navigationRef } from './navigationRef';
 
 export type RootStackParamList = {
-  Tabs: undefined;
+  // Las pestañas aceptan pantalla anidada (Tabs → Movies/Series…):
+  // Inicio y Mi Lista navegan a Películas con
+  // navigate('Tabs', { screen: 'Movies' }).
+  Tabs: NavigatorScreenParams<TabParamList>;
   Detail: { type: TitleType; id: number; title?: string };
   Player: { item: TitleItem; season: number; episode: number; service: string; lang: string; resumePosition?: number };
   Genre: { id: number; tipo: TitleType; name: string };
@@ -47,6 +55,9 @@ export type RootStackParamList = {
   ArchivePlayer: { identifier: string; title: string; mp4Url?: string };
   Trailer: { youtubeKey: string; title: string };
   Pin: { label: string };
+  // Enviar a TV (v1.7.0, Ola 2A): emparejar con la TV y mandar
+  // a reproducir. Solo se llega desde el celular.
+  PairTv: { item: TitleItem; season: number; episode: number; service: string; lang: string; resumePosition?: number };
 };
 
 export type TabParamList = {
@@ -163,15 +174,68 @@ const TvSidebar = React.memo(({ state, navigation }: BottomTabBarProps): React.J
 
 TvSidebar.displayName = 'TvSidebar';
 
+// Barra inferior flotante en píldora (Neón cine, solo celular):
+// fondo surfaceElevated, radio 24, margen 16 a los lados y 12
+// abajo, con sombra y sin borde superior. El icono activo va
+// dentro de una píldora con el degradado de marca; el inactivo,
+// en gris. Etiqueta de 11 px bajo el activo (10 px gris bajo los
+// inactivos). La TV sigue con su TvSidebar.
+const PhoneTabBar = React.memo(({ state, navigation }: BottomTabBarProps): React.JSX.Element => {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.phoneTabBar, { marginBottom: 12 + insets.bottom }]}>
+      {state.routes.map((route, index) => {
+        const focused = state.index === index;
+        const name = route.name as keyof TabParamList;
+        return (
+          <Pressable
+            key={route.key}
+            style={styles.phoneTabItem}
+            onPress={() => {
+              const event = navigation.emit({
+                type: 'tabPress',
+                target: route.key,
+                canPreventDefault: true,
+              });
+              if (!focused && !event.defaultPrevented) {
+                navigation.navigate(route.name);
+              }
+            }}
+            accessibilityLabel={TAB_LABELS[name]}>
+            {focused ? (
+              <LinearGradient
+                colors={gradientColors}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.phoneTabPill}>
+                <Ionicons name={TAB_ICONS[name]} size={22} color={colors.white} />
+              </LinearGradient>
+            ) : (
+              <Ionicons name={TAB_ICONS[name]} size={22} color={colors.muted} />
+            )}
+            <Text style={[styles.phoneTabLabel, focused && styles.phoneTabLabelActive]}>
+              {TAB_LABELS[name]}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+});
+
+PhoneTabBar.displayName = 'PhoneTabBar';
+
 const Tabs = (): React.JSX.Element => (
   <Tab.Navigator
-    // En TV el tabBar es la barra lateral; en celular, la inferior
-    // (por defecto). El tabBar propio va como prop del navegador,
-    // no en screenOptions.
-    tabBar={isTV ? (props) => <TvSidebar {...props} /> : undefined}
+    // En TV el tabBar es la barra lateral; en celular, la
+    // inferior flotante en píldora. El tabBar propio va como prop
+    // del navegador, no en screenOptions.
+    tabBar={isTV ? (props) => <TvSidebar {...props} /> : (props) => <PhoneTabBar {...props} />}
     screenOptions={{
       headerShown: false,
-      tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.border },
+      tabBarStyle: isTV
+        ? { backgroundColor: colors.bg, borderTopColor: colors.border }
+        : { backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0 },
       tabBarActiveTintColor: colors.text,
       tabBarInactiveTintColor: colors.muted,
       tabBarPosition: isTV ? 'left' : 'bottom',
@@ -230,7 +294,9 @@ const Tabs = (): React.JSX.Element => (
 );
 
 export const RootNavigator = (): React.JSX.Element => (
-  <NavigationContainer>
+  // ref={navigationRef}: el receptor de "Enviar a TV" (AppProvider)
+  // navega a Player desde fuera de una pantalla al recibir /play.
+  <NavigationContainer ref={navigationRef}>
     <Stack.Navigator
       screenOptions={{
         headerStyle: { backgroundColor: colors.bg },
@@ -267,6 +333,7 @@ export const RootNavigator = (): React.JSX.Element => (
         options={{ title: 'Tráiler', headerShown: false }}
       />
       <Stack.Screen name="Pin" component={PinScreen} options={{ title: 'PIN de adulto' }} />
+      <Stack.Screen name="PairTv" component={PairTvScreen} options={{ title: 'Enviar a TV' }} />
       <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Ajustes' }} />
     </Stack.Navigator>
   </NavigationContainer>
@@ -330,5 +397,43 @@ const styles = StyleSheet.create({
   },
   sidebarSpacer: {
     flex: 1,
+  },
+  // Barra flotante en píldora (celular, Neón cine).
+  phoneTabBar: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 24,
+    marginHorizontal: 16,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    elevation: 8,
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  phoneTabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    minHeight: 52,
+  },
+  phoneTabPill: {
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneTabLabel: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  phoneTabLabelActive: {
+    color: colors.text,
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

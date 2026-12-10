@@ -7,8 +7,9 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { EpisodeInfo, SeasonInfo } from '../types';
-import { colors, sizes, spacing } from '../theme';
+import { colors, gradientColors, sizes, spacing } from '../theme';
 import { LANGS, SERVICES } from '../services/players';
 import { tvFocusRing } from './TvFocus';
 
@@ -44,6 +45,19 @@ export const OptionRow = ({ label, options, selected, onSelect, dots }: OptionRo
               onPress={() => onSelect(o.value)}
               onFocus={() => setFocusedValue(String(o.value))}
               onBlur={() => setFocusedValue((cur) => (cur === String(o.value) ? null : cur))}>
+              {/* Píldora segmentada (Neón cine, v1.7.0 Ola 4D):
+                  la activa lleva el degradado rojo → naranja →
+                  rosa; las demás, fondo oscuro. El degradado es
+                  un hijo absoluto (no el fondo del Pressable)
+                  para que el anillo de foco de TV no lo tape. */}
+              {active ? (
+                <LinearGradient
+                  colors={gradientColors}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : null}
               <View style={styles.optionContent}>
                 {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
                 <Text style={[styles.optionText, active && styles.optionTextActive]} numberOfLines={2}>
@@ -80,7 +94,8 @@ export const WatchControls = ({
   const active = SERVICES.find((s) => s.id === service) || SERVICES[0];
   const dots: Record<string, string> = {};
   for (const s of SERVICES) {
-    dots[s.id] = failedServices && failedServices.has(s.id) ? '#c9a227' : '#2ecc71';
+    dots[s.id] =
+      failedServices && failedServices.has(s.id) ? colors.healthAmber : colors.healthGreen;
   }
   return (
     <View>
@@ -165,19 +180,21 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  // Píldoras segmentadas (Neón cine, v1.7.0 Ola 4D): radio
+  // completo, la activa con degradado y las demás con fondo
+  // oscuro. El padding vive en optionContent para que el
+  // degradado (hijo absoluto) cubra toda la píldora.
   option: {
     backgroundColor: colors.bgSoft,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    minHeight: sizes.touchMin,
-    justifyContent: 'center',
+    borderRadius: 999,
+    overflow: 'hidden',
     maxWidth: '100%',
   },
   optionActive: {
-    borderColor: colors.red,
-    backgroundColor: '#2a1215',
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
   },
   optionText: {
     color: colors.text,
@@ -187,13 +204,17 @@ const styles = StyleSheet.create({
   optionContent: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    minHeight: sizes.touchMin,
   },
   // Puntito de salud del servidor (v1.6.0): verde = sin fallos
   // recientes para este título, ámbar = marcado "No funciona".
+  // 10 px (Neón cine, v1.7.0 Ola 4D).
   dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     marginRight: 6,
   },
   optionTextActive: {

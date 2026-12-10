@@ -1,24 +1,30 @@
 // Pantalla de inicio: hero, Seguir viendo, Top 10, filas temáticas.
 // Port de la sección home de App.jsx del web app.
+//
+// Quick win 2: el contenido es una FlatList vertical (cada
+// sección es un ítem) en vez de un ScrollView con todo montado a
+// la vez: las filas fuera de pantalla se desmontan. Las FlatList
+// horizontales de dentro ya virtualizan en horizontal.
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { HistoryEntry, NextEpisodeInfo, TitleItem } from '../types';
-import { colors, pct, screenPad, sizes, spacing } from '../theme';
+import type { HistoryEntry, MyListEntry, NextEpisodeInfo, TitleItem } from '../types';
+import { colors, gradientColors, pct, screenPad, sectionGap, sizes, spacing, violetGradientColors } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { HeroCarousel } from '../components/HeroCarousel';
 import { TvPressable } from '../components/TvFocus';
 import { TitleRow } from '../components/TitleRow';
 import { ErrorBox } from '../components/ErrorBox';
+import { Skeleton } from '../components/MovieCard';
 import { fmtTime, fmtDate } from '../services/history';
 import { IMG_W185, getTvNextEpisode, posterUrl } from '../services/tmdb';
 import { searchArchiveFilms } from '../services/archive';
 import type { ArchiveFilm } from '../services/archive';
-import { needsPinToSwitchProfile, setPendingPinAction } from '../services/pinGate';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -37,27 +43,22 @@ interface UpcomingItem {
   next: NextEpisodeInfo;
 }
 
-export const HomeScreen = (): React.JSX.Element => {
-  const navigation = useNavigation<Nav>();
-  const {
-    settings,
-    history,
-    myList,
-    catalog,
-    catalogLoading,
-    catalogError,
-    notice,
-    loadCatalog,
-    profiles,
-    activeProfile,
-    switchProfile,
-  } = useApp();
-
-  // Próximos estrenos (Fase 2, v1.4.0): series de Mi Lista +
-  // Historial del perfil activo (únicas, máx. 8). Se revisa al
-  // abrir Inicio; sin notificaciones push (no hay backend). Cada
-  // consulta tiene su propio catch: si TMDB falla en una serie,
-  // las demás igual se muestran y el resto de Inicio no se bloquea.
+// Próximos estrenos (Fase 2, v1.4.0) aislados en su propio
+// componente memoizado (quick win 8): antes el efecto vivía en
+// HomeScreen y dependía de `history`/`myList`, así que cada
+// cambio de historial (cada vez que se guarda el minuto al
+// reproducir) re-pintaba Inicio entero. Ahora solo se re-renderiza
+// esta fila cuando cambian Mi Lista o el historial.
+const UpcomingRow = React.memo(({
+  myList,
+  history,
+  onSelect,
+}: {
+  myList: MyListEntry[];
+  history: HistoryEntry[];
+  onSelect: (item: TitleItem) => void;
+}): React.JSX.Element | null => {
+  const { settings } = useApp();
   const [upcoming, setUpcoming] = useState<UpcomingItem[]>([]);
   useEffect(() => {
     let cancelled = false;
@@ -115,6 +116,112 @@ export const HomeScreen = (): React.JSX.Element => {
     };
   }, [myList, history]);
 
+  if (upcoming.length === 0) {
+    return null;
+  }
+  return (
+    <View style={styles.section}>
+      <Text style={styles.heading}>Próximos estrenos</Text>
+      <Text style={styles.upcomingSub}>
+        Nuevos episodios de tus series. Se revisa al abrir la app.
+      </Text>
+      <FlatList
+        data={upcoming}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        removeClippedSubviews
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        initialNumToRender={4}
+        keyExtractor={(u) => 'tv-' + u.item.id}
+        renderItem={({ item: u }) => {
+          const uri = posterUrl(u.item.poster, settings.lowData ? IMG_W185 : undefined);
+          return (
+            <TvPressable style={styles.historyCard} onPress={() => onSelect(u.item)}>
+              {uri ? (
+                <Image
+                  source={{ uri }}
+                  style={styles.historyPoster}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                  recyclingKey={uri}
+                />
+              ) : (
+                <View style={[styles.historyPoster, styles.noPoster]}>
+                  <Text style={styles.noPosterText}>{u.item.title}</Text>
+                </View>
+              )}
+              <Text style={styles.historyTitle} numberOfLines={2}>
+                {u.item.title}
+              </Text>
+              <Text style={styles.upcomingMeta} numberOfLines={1}>
+                {'T' + u.next.season_number + ' E' + u.next.episode_number + ' · ' + fmtShortDate(u.next.air_date)}
+              </Text>
+              {u.next.name ? (
+                <Text style={styles.upcomingEp} numberOfLines={1}>
+                  {u.next.name}
+                </Text>
+              ) : null}
+            </TvPressable>
+          );
+        }}
+      />
+    </View>
+  );
+});
+
+UpcomingRow.displayName = 'UpcomingRow';
+
+// Esqueletos de carga (quick win 7): héroe + filas en gris con
+// pulso, en vez del texto "Cargando H!Play…".
+const HomeSkeleton = (): React.JSX.Element => (
+  <View style={styles.container}>
+    <Skeleton width="100%" height={sizes.heroHeight} radius={0} />
+    <View style={styles.skeletonSection}>
+      <Skeleton width={220} height={22} />
+      <View style={styles.skeletonRow}>
+        {[0, 1, 2].map((i) => (
+          <View key={i} style={styles.skeletonCard}>
+            <Skeleton width={122} height={183} radius={sizes.cardRadius} />
+            <Skeleton width={90} height={12} />
+          </View>
+        ))}
+      </View>
+    </View>
+    <View style={styles.skeletonSection}>
+      <Skeleton width={180} height={22} />
+      <View style={styles.skeletonRow}>
+        {[0, 1, 2].map((i) => (
+          <View key={i} style={styles.skeletonCard}>
+            <Skeleton width={122} height={183} radius={sizes.cardRadius} />
+            <Skeleton width={90} height={12} />
+          </View>
+        ))}
+      </View>
+    </View>
+  </View>
+);
+
+interface Section {
+  key: string;
+  el: React.JSX.Element;
+}
+
+export const HomeScreen = (): React.JSX.Element => {
+  const navigation = useNavigation<Nav>();
+  const {
+    settings,
+    history,
+    myList,
+    catalog,
+    catalogLoading,
+    catalogError,
+    notice,
+    loadCatalog,
+    activeProfile,
+  } = useApp();
+
   const goToDetail = useCallback(
     (item: TitleItem): void => {
       navigation.navigate('Detail', { type: item.type, id: item.id, title: item.title });
@@ -155,30 +262,8 @@ export const HomeScreen = (): React.JSX.Element => {
     };
   }, []);
 
-  // Cambiar de perfil niño a adulto exige PIN (Fase 3). Entre
-  // adultos o de adulto a niño, cambio directo.
-  const handleProfilePress = useCallback(
-    (profileId: string): void => {
-      const target = profiles.find((p) => p.id === profileId);
-      if (!target) {
-        return;
-      }
-      if (needsPinToSwitchProfile(activeProfile?.isKid ?? false, target.isKid)) {
-        setPendingPinAction(() => {
-          void switchProfile(profileId);
-        });
-        navigation.navigate('Pin', {
-          label:
-            'Para cambiar al perfil de ' +
-            target.name +
-            ', un adulto debe escribir el PIN.',
-        });
-        return;
-      }
-      void switchProfile(profileId);
-    },
-    [profiles, activeProfile, switchProfile, navigation],
-  );
+  // Cambiar de perfil se hace desde Ajustes → Perfiles (el chip
+  // de la cabecera lleva ahí). Antes era una fila de chips aquí.
   const heroPlay = useCallback(
     (item: TitleItem): void => {
       playItem(item, 1, 1);
@@ -198,285 +283,359 @@ export const HomeScreen = (): React.JSX.Element => {
     [playItem],
   );
 
-  return (
-    <ScrollView style={styles.container}>
-      {/* Selector de perfil (v1.4.0, Fase 1): fila pequeña de chips
-      arriba del todo; tocar uno cambia el perfil activo (y con él
-      su historial, Mi Lista y ajustes). No toca las filas de abajo. */}
-      {profiles.length > 1 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.profileRow}>
-          {profiles.map((p) => {
-            const isActive = activeProfile?.id === p.id;
-            return (
-              <TvPressable
-                key={p.id}
-                style={[styles.profileChip, isActive && styles.profileChipActive]}
-                onPress={() => handleProfilePress(p.id)}
-                accessibilityLabel={'Cambiar al perfil ' + p.name}>
-                <Text style={styles.profileChipEmoji}>{p.emoji}</Text>
-                <Text
-                  style={[styles.profileChipLabel, isActive && styles.profileChipLabelActive]}
-                  numberOfLines={1}>
-                  {p.name}
-                  {isActive ? ' ✓' : ''}
-                </Text>
-              </TvPressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-
-      {/* v1.6.0: la tarjeta "Conecta tu catálogo de TMDB" se
-          quitó junto con la entrada de llave en Ajustes: la app
-          ya trae llave incluida en la build y ya no hay forma de
-          poner una manual. Sin llave, la app muestra el catálogo
-          pequeño de ejemplo. */}
-      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-
-      {catalogError ? (
-        <ErrorBox
-          title="No se pudo cargar el catálogo"
-          message={catalogError}
-          onRetry={loadCatalog}
-          onOpenSettings={() => navigation.navigate('Settings')}
-        />
-      ) : null}
-
-      {catalogLoading && catalog.trending.length === 0 ? (
-        <Text style={styles.loading}>Cargando H!Play…</Text>
-      ) : (
-        <>
-          <HeroCarousel
-            items={catalog.trending}
-            onPlay={heroPlay}
-            onInfo={goToDetail}
+  // Secciones de Inicio: cada una es un ítem de la FlatList
+  // vertical (quick win 2). Se reconstruyen solo cuando cambia
+  // algo de lo que dependen; las filas (TitleRow, memo) no se
+  // re-renderizan si sus títulos no cambiaron.
+  const sections = useMemo((): Section[] => {
+    const list: Section[] = [];
+    // Cabecera nueva (Neón cine): logo en degradado a la
+    // izquierda + chip del perfil activo a la derecha, que abre
+    // Ajustes → Perfiles. La fila de chips de perfil se quitó.
+    list.push({
+      key: 'header',
+      el: (
+        <View style={styles.header}>
+          <LinearGradient
+            colors={gradientColors}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.logoPill}>
+            <Text style={styles.logoText}>H!Play</Text>
+          </LinearGradient>
+          {activeProfile ? (
+            <TvPressable
+              style={styles.profileChip}
+              onPress={() => navigation.navigate('Settings')}
+              accessibilityLabel="Perfil activo, ir a Ajustes">
+              <Text style={styles.profileChipEmoji}>{activeProfile.emoji}</Text>
+              <Text style={styles.profileChipLabel} numberOfLines={1}>
+                {activeProfile.name}
+              </Text>
+            </TvPressable>
+          ) : null}
+        </View>
+      ),
+    });
+    if (notice) {
+      list.push({ key: 'notice', el: <Text style={styles.notice}>{notice}</Text> });
+    }
+    if (catalogError) {
+      list.push({
+        key: 'catalog-error',
+        el: (
+          <ErrorBox
+            title="No se pudo cargar el catálogo"
+            message={catalogError}
+            onRetry={loadCatalog}
+            onOpenSettings={() => navigation.navigate('Settings')}
           />
-
-          {/* Qué vemos esta noche (Fase 2): entrada a la pantalla
-          que propone qué ver, con las opciones del perfil activo. */}
-          <TvPressable
-            style={styles.tonightCard}
-            onPress={() => navigation.navigate('Tonight')}
-            accessibilityLabel="Qué vemos esta noche">
-            <Ionicons name="moon" size={24} color={colors.cyan} />
-            <View style={styles.tonightText}>
-              <Text style={styles.tonightTitle}>Qué vemos esta noche</Text>
-              <Text style={styles.tonightSub}>
-                Te proponemos unas opciones y elegimos una al azar.
-              </Text>
+        ),
+      });
+    }
+    list.push({
+      key: 'hero',
+      el: <HeroCarousel items={catalog.trending} onPlay={heroPlay} onInfo={goToDetail} />,
+    });
+    list.push({
+      key: 'tonight',
+      el: (
+        // Tarjeta con borde degradado fino (Neón cine, violeta →
+        // rosa) e icono luna en violeta, en vez de tarjeta gris
+        // con borde plano.
+        <TvPressable
+          style={styles.tonightCard}
+          onPress={() => navigation.navigate('Tonight')}
+          accessibilityLabel="Qué vemos esta noche">
+          <LinearGradient
+            colors={violetGradientColors}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.tonightBorder}>
+            <View style={styles.tonightInner}>
+              <Ionicons name="moon" size={24} color={colors.violet} />
+              <View style={styles.tonightText}>
+                <Text style={styles.tonightTitle}>Qué vemos esta noche</Text>
+                <Text style={styles.tonightSub}>
+                  Te proponemos unas opciones y elegimos una al azar.
+                </Text>
+              </View>
+              <Text style={styles.tonightArrow}>›</Text>
             </View>
-            <Text style={styles.tonightArrow}>›</Text>
-          </TvPressable>
-
-          {archiveFilms.length > 0 ? (
-            <View style={styles.section}>
-              <Text style={styles.heading}>Cine libre</Text>
-              <Text style={styles.upcomingSub}>
-                Películas clásicas de dominio público de Archive.org. No son estrenos y hay poco
-                en español.
-              </Text>
-              <FlatList
-                data={archiveFilms}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                removeClippedSubviews
-                maxToRenderPerBatch={4}
-                windowSize={5}
-                initialNumToRender={4}
-                keyExtractor={(f) => 'archive-' + f.identifier}
-                renderItem={({ item: f }) => (
-                  <TvPressable
-                    style={styles.archiveCard}
-                    onPress={() =>
-                      navigation.navigate('ArchivePlayer', {
-                        identifier: f.identifier,
-                        title: f.title,
-                      })
-                    }
-                    accessibilityLabel={'Ver ' + f.title + ' en Cine libre'}>
-                    <Text style={styles.archiveKicker}>CINE LIBRE</Text>
+          </LinearGradient>
+        </TvPressable>
+      ),
+    });
+    if (archiveFilms.length > 0) {
+      list.push({
+        key: 'archive',
+        el: (
+          <View style={styles.section}>
+            <Text style={styles.heading}>Cine libre</Text>
+            <Text style={styles.upcomingSub}>
+              Películas clásicas de dominio público de Archive.org. No son estrenos y hay poco
+              en español.
+            </Text>
+            <FlatList
+              data={archiveFilms}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              removeClippedSubviews
+              maxToRenderPerBatch={4}
+              windowSize={5}
+              initialNumToRender={4}
+              keyExtractor={(f) => 'archive-' + f.identifier}
+              renderItem={({ item: f }) => (
+                // Cine libre con portada en degradado violeta
+                // (Neón cine): Archive.org no trae miniatura, así
+                // que la tarjeta es degradado + icono + título +
+                // año, del mismo tamaño que las de historial.
+                <TvPressable
+                  style={styles.archiveCard}
+                  onPress={() =>
+                    navigation.navigate('ArchivePlayer', {
+                      identifier: f.identifier,
+                      title: f.title,
+                    })
+                  }
+                  accessibilityLabel={'Ver ' + f.title + ' en Cine libre'}>
+                  <LinearGradient
+                    colors={violetGradientColors}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.archiveGradient}>
+                    <Ionicons name="film" size={28} color={colors.white} />
                     <Text style={styles.archiveTitle} numberOfLines={3}>
                       {f.title}
                     </Text>
                     <Text style={styles.archiveMeta}>
                       {f.year ? f.year + ' · ' : ''}Ver gratis ▶
                     </Text>
-                  </TvPressable>
-                )}
-              />
-            </View>
-          ) : null}
-
-          {history.length > 0 ? (
-            <View style={styles.section}>
-              <View style={styles.sectionHead}>
-                <Text style={styles.heading}>Seguir viendo</Text>
-                <Pressable onPress={() => navigation.navigate('History')}>
-                  <Text style={styles.link}>Ver todo ›</Text>
-                </Pressable>
-              </View>
-              <FlatList
-                data={history.slice(0, 10)}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                removeClippedSubviews
-                maxToRenderPerBatch={4}
-                windowSize={5}
-                initialNumToRender={4}
-                keyExtractor={(h) => h.type + '-' + h.id + '-' + h.season + 'x' + h.episode}
-                renderItem={({ item: h }) => {
-                  const percent =
-                    h.duration > 0 ? Math.min(100, Math.round((h.position / h.duration) * 100)) : 0;
-                  const uri = posterUrl(h.poster, settings.lowData ? IMG_W185 : undefined);
-                  return (
-                    <TvPressable style={styles.historyCard} onPress={() => resume(h)}>
-                      {uri ? (
-                        <Image
-                          source={{ uri }}
-                          style={styles.historyPoster}
-                          contentFit="cover"
-                          cachePolicy="memory-disk"
-                          transition={0}
-                          recyclingKey={uri}
-                        />
-                      ) : (
-                        <View style={[styles.historyPoster, styles.noPoster]}>
-                          <Text style={styles.noPosterText}>{h.title}</Text>
-                        </View>
-                      )}
-                      <Text style={styles.historyTitle} numberOfLines={2}>
-                        {h.title}
-                      </Text>
-                      <View style={styles.progressBar}>
-                        <View style={[styles.progressFill, { width: pct(percent) }]} />
-                      </View>
-                      <Text style={styles.historyMeta} numberOfLines={1}>
-                        {h.duration > 0
-                          ? 'Vas en ' +
-                            fmtTime(h.position) +
-                            ' · te faltan ' +
-                            fmtTime(h.duration - h.position)
-                          : fmtDate(h.lastWatched)}
-                      </Text>
-                    </TvPressable>
-                  );
-                }}
-              />
-            </View>
-          ) : null}
-
-          <TitleRow
-            title="Top 10 en películas hoy"
-            subtitle="Las 10 películas más vistas de la semana en TMDB."
-            items={catalog.top10}
-            onSelect={goToDetail}
-            showRank
-          />
-          <TitleRow title="Tendencias" items={catalog.trending} onSelect={goToDetail} />
-          {catalog.becauseRow ? (
-            <TitleRow
-              title={catalog.becauseRow.title}
-              subtitle="Te gustó ese título: estos se le parecen y te pueden gustar."
-              items={catalog.becauseRow.items}
-              onSelect={goToDetail}
+                  </LinearGradient>
+                </TvPressable>
+              )}
             />
-          ) : history.length === 0 ? (
-            <Text style={styles.hint}>
-              Consejo: reproduce algo y aquí aparecerá una fila “Porque viste…” con títulos parecidos.
-            </Text>
-          ) : null}
-          {upcoming.length > 0 ? (
-            <View style={styles.section}>
-              <Text style={styles.heading}>Próximos estrenos</Text>
-              <Text style={styles.upcomingSub}>
-                Nuevos episodios de tus series. Se revisa al abrir la app.
-              </Text>
-              <FlatList
-                data={upcoming}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                removeClippedSubviews
-                maxToRenderPerBatch={4}
-                windowSize={5}
-                initialNumToRender={4}
-                keyExtractor={(u) => 'tv-' + u.item.id}
-                renderItem={({ item: u }) => {
-                  const uri = posterUrl(u.item.poster, settings.lowData ? IMG_W185 : undefined);
-                  return (
-                    <TvPressable style={styles.historyCard} onPress={() => goToDetail(u.item)}>
-                      {uri ? (
-                        <Image
-                          source={{ uri }}
-                          style={styles.historyPoster}
-                          contentFit="cover"
-                          cachePolicy="memory-disk"
-                          transition={0}
-                          recyclingKey={uri}
-                        />
-                      ) : (
-                        <View style={[styles.historyPoster, styles.noPoster]}>
-                          <Text style={styles.noPosterText}>{u.item.title}</Text>
-                        </View>
-                      )}
-                      <Text style={styles.historyTitle} numberOfLines={2}>
-                        {u.item.title}
-                      </Text>
-                      <Text style={styles.upcomingMeta} numberOfLines={1}>
-                        {'T' + u.next.season_number + ' E' + u.next.episode_number + ' · ' + fmtShortDate(u.next.air_date)}
-                      </Text>
-                      {u.next.name ? (
-                        <Text style={styles.upcomingEp} numberOfLines={1}>
-                          {u.next.name}
-                        </Text>
-                      ) : null}
-                    </TvPressable>
-                  );
-                }}
-              />
+          </View>
+        ),
+      });
+    }
+    if (history.length > 0) {
+      list.push({
+        key: 'history',
+        el: (
+          <View style={styles.section}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.heading}>Seguir viendo</Text>
+              <Pressable onPress={() => navigation.navigate('History')}>
+                <Text style={styles.link}>Ver todo ›</Text>
+              </Pressable>
             </View>
-          ) : null}
+            <FlatList
+              data={history.slice(0, 10)}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              removeClippedSubviews
+              maxToRenderPerBatch={4}
+              windowSize={5}
+              initialNumToRender={4}
+              keyExtractor={(h) => h.type + '-' + h.id + '-' + h.season + 'x' + h.episode}
+              renderItem={({ item: h }) => {
+                const percent =
+                  h.duration > 0 ? Math.min(100, Math.round((h.position / h.duration) * 100)) : 0;
+                const uri = posterUrl(h.poster, settings.lowData ? IMG_W185 : undefined);
+                return (
+                  <TvPressable style={styles.historyCard} onPress={() => resume(h)}>
+                    {uri ? (
+                      <Image
+                        source={{ uri }}
+                        style={styles.historyPoster}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={0}
+                        recyclingKey={uri}
+                      />
+                    ) : (
+                      <View style={[styles.historyPoster, styles.noPoster]}>
+                        <Text style={styles.noPosterText}>{h.title}</Text>
+                      </View>
+                    )}
+                    <Text style={styles.historyTitle} numberOfLines={2}>
+                      {h.title}
+                    </Text>
+                    <View style={styles.progressBar}>
+                      {/* Barra de progreso con degradado rojo →
+                          naranja (Neón cine), en vez de rojo plano. */}
+                      <LinearGradient
+                        colors={[colors.red, colors.orange]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={[styles.progressFill, { width: pct(percent) }]}
+                      />
+                    </View>
+                    <Text style={styles.historyMeta} numberOfLines={1}>
+                      {h.duration > 0
+                        ? 'Vas en ' +
+                          fmtTime(h.position) +
+                          ' · te faltan ' +
+                          fmtTime(h.duration - h.position)
+                        : fmtDate(h.lastWatched)}
+                    </Text>
+                  </TvPressable>
+                );
+              }}
+            />
+          </View>
+        ),
+      });
+    }
+    list.push({
+      key: 'top10',
+      el: (
+        <TitleRow
+          title="Top 10 en películas hoy"
+          subtitle="Las 10 películas más vistas de la semana en TMDB."
+          items={catalog.top10}
+          onSelect={goToDetail}
+          showRank
+        />
+      ),
+    });
+    list.push({
+      key: 'trending',
+      el: <TitleRow title="Tendencias" items={catalog.trending} onSelect={goToDetail} />,
+    });
+    if (catalog.becauseRow) {
+      list.push({
+        key: 'because',
+        el: (
           <TitleRow
-            title="Ver en familia"
-            subtitle="Para ver juntos: familia y animación, ordenadas por popularidad."
-            items={catalog.familyRow}
+            title={catalog.becauseRow.title}
+            subtitle="Te gustó ese título: estos se le parecen y te pueden gustar."
+            items={catalog.becauseRow.items}
             onSelect={goToDetail}
-            emptyText="Aún no cargan las de familia."
           />
-          <TitleRow
-            title="Acción sin pausa"
-            subtitle="Persecuciones, peleas y explosiones: lo más popular de acción."
-            items={catalog.actionRow}
-            onSelect={goToDetail}
-            emptyText="Aún no cargan las de acción."
-          />
-          <TitleRow
-            title="Comedias para reír"
-            subtitle="Para pasar el rato: las comedias más populares del momento."
-            items={catalog.comedyRow}
-            onSelect={goToDetail}
-            emptyText="Aún no cargan las comedias."
-          />
-          <TitleRow title="Películas populares" items={catalog.popularMovies} onSelect={goToDetail} />
-          <TitleRow title="Mejor valoradas" items={catalog.topRated} onSelect={goToDetail} />
-          <TitleRow title="Series populares" items={catalog.popularTv} onSelect={goToDetail} />
-
-          <TvPressable style={styles.settingsRow} onPress={() => navigation.navigate('Settings')}>
-            <View style={styles.settingsRowContent}>
-              <Ionicons name="settings" size={20} color={colors.text} />
-              <Text style={styles.settingsLabel}>Ajustes</Text>
-            </View>
-          </TvPressable>
-          <Text style={styles.footer}>
-            H!Play — proyecto personal. Catálogo e imágenes de TMDB. Reproductores: MovieMaster,
-            UnLimPlay, VideoAPI, VideoApp y VidRift.
+        ),
+      });
+    } else if (history.length === 0) {
+      list.push({
+        key: 'because-hint',
+        el: (
+          <Text style={styles.hint}>
+            Consejo: reproduce algo y aquí aparecerá una fila “Porque viste…” con títulos parecidos.
           </Text>
-          <View style={{ height: 24 }} />
-        </>
-      )}
-    </ScrollView>
+        ),
+      });
+    }
+    list.push({
+      key: 'upcoming',
+      el: <UpcomingRow myList={myList} history={history} onSelect={goToDetail} />,
+    });
+    list.push({
+      key: 'family',
+      el: (
+        <TitleRow
+          title="Ver en familia"
+          subtitle="Para ver juntos: familia y animación, ordenadas por popularidad."
+          items={catalog.familyRow}
+          onSelect={goToDetail}
+          emptyText="Aún no cargan las de familia."
+        />
+      ),
+    });
+    list.push({
+      key: 'action',
+      el: (
+        <TitleRow
+          title="Acción sin pausa"
+          subtitle="Persecuciones, peleas y explosiones: lo más popular de acción."
+          items={catalog.actionRow}
+          onSelect={goToDetail}
+          emptyText="Aún no cargan las de acción."
+        />
+      ),
+    });
+    list.push({
+      key: 'comedy',
+      el: (
+        <TitleRow
+          title="Comedias para reír"
+          subtitle="Para pasar el rato: las comedias más populares del momento."
+          items={catalog.comedyRow}
+          onSelect={goToDetail}
+          emptyText="Aún no cargan las comedias."
+        />
+      ),
+    });
+    list.push({
+      key: 'popular',
+      el: (
+        <TitleRow
+          title="Películas populares"
+          items={catalog.popularMovies}
+          onSelect={goToDetail}
+          onSeeAll={() => navigation.navigate('Tabs', { screen: 'Movies' })}
+        />
+      ),
+    });
+    list.push({
+      key: 'toprated',
+      el: <TitleRow title="Mejor valoradas" items={catalog.topRated} onSelect={goToDetail} />,
+    });
+    list.push({
+      key: 'populartv',
+      el: (
+        <TitleRow
+          title="Series populares"
+          items={catalog.popularTv}
+          onSelect={goToDetail}
+          onSeeAll={() => navigation.navigate('Tabs', { screen: 'Series' })}
+        />
+      ),
+    });
+    // La fila "Ajustes" se quitó de Inicio (Neón cine): ya está
+    // en la barra lateral de TV y se llega desde el chip de
+    // perfil de la cabecera.
+    list.push({
+      key: 'footer',
+      el: <Text style={styles.footer}>H!Play · Catálogo de TMDB</Text>,
+    });
+    return list;
+  }, [
+    activeProfile,
+    notice,
+    catalogError,
+    loadCatalog,
+    navigation,
+    catalog,
+    heroPlay,
+    goToDetail,
+    archiveFilms,
+    history,
+    myList,
+    settings,
+    resume,
+  ]);
+
+  // v1.6.0: la tarjeta "Conecta tu catálogo de TMDB" se quitó
+  // junto con la entrada de llave en Ajustes: la app ya trae llave
+  // incluida en la build y ya no hay forma de poner una manual.
+  // Sin llave, la app muestra el catálogo pequeño de ejemplo.
+  if (catalogLoading && catalog.trending.length === 0) {
+    return <HomeSkeleton />;
+  }
+
+  return (
+    <FlatList
+      style={styles.container}
+      data={sections}
+      keyExtractor={(s) => s.key}
+      renderItem={({ item }) => item.el}
+      removeClippedSubviews
+      maxToRenderPerBatch={4}
+      windowSize={5}
+      initialNumToRender={4}
+      contentContainerStyle={styles.content}
+    />
   );
 };
 
@@ -485,11 +644,28 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.bg,
   },
-  profileRow: {
+  content: {
+    paddingBottom: 24,
+  },
+  // Cabecera (Neón cine): logo en degradado + chip del perfil
+  // activo que abre Ajustes → Perfiles.
+  header: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
     paddingHorizontal: screenPad,
     paddingTop: spacing.md,
+  },
+  logoPill: {
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  logoText: {
+    color: colors.white,
+    fontSize: 18,
+    fontWeight: '900',
   },
   profileChip: {
     flexDirection: 'row',
@@ -498,22 +674,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgSoft,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 20,
+    borderRadius: 999,
     paddingHorizontal: 14,
     minHeight: 40,
-  },
-  profileChipActive: {
-    borderColor: colors.cyan,
-    backgroundColor: '#1a2b33',
   },
   profileChipEmoji: {
     fontSize: 16,
   },
   profileChipLabel: {
-    color: colors.muted,
-    fontWeight: '700',
-  },
-  profileChipLabelActive: {
     color: colors.text,
     fontWeight: '800',
   },
@@ -527,12 +695,20 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     color: colors.text,
   },
-  loading: {
-    color: colors.muted,
-    padding: spacing.lg,
+  skeletonSection: {
+    marginTop: spacing.lg,
+    paddingHorizontal: screenPad,
+    gap: 10,
+  },
+  skeletonRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  skeletonCard: {
+    gap: 8,
   },
   section: {
-    marginTop: spacing.lg,
+    marginTop: sectionGap,
   },
   sectionHead: {
     flexDirection: 'row',
@@ -555,16 +731,24 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   tonightCard: {
+    marginHorizontal: screenPad,
+    marginTop: sectionGap,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  // Borde degradado fino (violeta → rosa): el degradado es el
+  // fondo del envoltorio y la tarjeta interior deja ver 1.5 px.
+  tonightBorder: {
+    padding: 1.5,
+    borderRadius: 14,
+  },
+  tonightInner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     backgroundColor: colors.bgSoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
+    borderRadius: 13,
     padding: spacing.lg,
-    marginHorizontal: screenPad,
-    marginTop: spacing.lg,
   },
   tonightText: {
     flex: 1,
@@ -604,29 +788,25 @@ const styles = StyleSheet.create({
     width: 150,
     marginLeft: screenPad,
     marginTop: 8,
-    backgroundColor: colors.bgSoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: 12,
+    borderRadius: 14,
+    overflow: 'hidden',
     minHeight: 150,
-    justifyContent: 'space-between',
   },
-  archiveKicker: {
-    color: colors.cyan,
-    fontWeight: '800',
-    letterSpacing: 2,
-    fontSize: 11,
+  archiveGradient: {
+    flex: 1,
+    padding: 12,
+    justifyContent: 'space-between',
+    gap: 6,
   },
   archiveTitle: {
-    color: colors.text,
+    color: colors.white,
     fontWeight: '800',
     fontSize: 15,
     lineHeight: 20,
     marginTop: 6,
   },
   archiveMeta: {
-    color: colors.muted,
+    color: 'rgba(255,255,255,0.85)',
     fontSize: sizes.smallFont,
     marginTop: 8,
   },
@@ -638,7 +818,7 @@ const styles = StyleSheet.create({
   historyPoster: {
     width: '100%',
     aspectRatio: 2 / 3,
-    borderRadius: 10,
+    borderRadius: sizes.cardRadius,
     backgroundColor: colors.bgCard,
   },
   noPoster: {
@@ -653,9 +833,11 @@ const styles = StyleSheet.create({
   },
   historyTitle: {
     color: colors.text,
+    fontSize: sizes.cardTitleFont,
     fontWeight: '700',
+    lineHeight: 17,
     marginTop: 6,
-    minHeight: 40,
+    minHeight: 34,
   },
   progressBar: {
     height: 4,
@@ -666,32 +848,11 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: colors.red,
   },
   historyMeta: {
     color: colors.muted,
     fontSize: sizes.smallFont,
     marginTop: 4,
-  },
-  settingsRow: {
-    margin: screenPad,
-    marginTop: 24,
-    backgroundColor: colors.bgSoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    minHeight: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  settingsRowContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  settingsLabel: {
-    color: colors.text,
-    fontWeight: '700',
   },
   footer: {
     color: colors.muted,

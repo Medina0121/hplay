@@ -367,10 +367,11 @@ import {
   useTVEventHandler,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { WebView } from 'react-native-webview';
 import type { WebViewProps } from 'react-native-webview';
 import type { TitleItem } from '../types';
-import { colors, isTV, pct, screenPad, spacing } from '../theme';
+import { colors, isTV, pct, screenPad, sizes, spacing } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { OptionRow } from './WatchControls';
 import { TvPressable } from './TvFocus';
@@ -398,6 +399,11 @@ import {
 import type { FailedServerMap, LastGoodMap } from '../services/servers';
 import { applyTitlePref, getTitlePref } from '../services/titlePrefs';
 import { fmtTime } from '../services/history';
+// Enviar a TV (v1.7.0, Ola 2A): el reproductor reporta el
+// minuto real al receptor para que GET /status lo devuelva al
+// celular. Solo escribe en el estado del módulo del receptor:
+// en el celular no se lee nunca y no cuesta re-render.
+import { reportTvPlaybackStopped, updateTvPlaybackStatus } from '../services/tvReceiver';
 
 // react-native-webview 14.0.1 declara `class WebView<P = undefined> extends
 // Component<WebViewProps & P>`, así que en JSX las props colapsan a `never`
@@ -590,7 +596,8 @@ EmbedWebView.displayName = 'EmbedWebView';
 // el segundo o la duración, no con cada evento del reproductor.
 // Sin datos reales (duration 0) no pinta nada: antes decía
 // "Reproduciendo…" encima de la portada del embed aunque el video
-// no había arrancado (v1.3.0).
+// no había arrancado (v1.3.0). En celular el relleno lleva el
+// degradado rojo → naranja (Neón cine); en TV sigue rojo plano.
 const ProgressBar = React.memo(
   ({ position, duration }: { position: number; duration: number }): React.JSX.Element | null => {
     if (duration <= 0) {
@@ -601,7 +608,16 @@ const ProgressBar = React.memo(
       <View style={styles.progress}>
         <Text style={styles.progressText}>{fmtTime(position) + ' / ' + fmtTime(duration)}</Text>
         <View style={styles.progressBar}>
-          <View style={[styles.progressFill, { width: pct(percent) }]} />
+          {isTV ? (
+            <View style={[styles.progressFill, { width: pct(percent) }]} />
+          ) : (
+            <LinearGradient
+              colors={[colors.red, colors.orange]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={[styles.progressFill, { width: pct(percent) }]}
+            />
+          )}
         </View>
       </View>
     );
@@ -1152,6 +1168,9 @@ export const PlayerView = ({
       }
       setPosition((prev) => (prev === posSec ? prev : posSec));
       setDuration((prev) => (prev === durSec ? prev : durSec));
+      // Enviar a TV: el receptor sirve este minuto en GET
+      // /status para que el celular lo vea en directo.
+      updateTvPlaybackStatus(posSec, durSec);
       if (pos - lastSavedRef.current >= 15) {
         lastSavedRef.current = pos;
         saveProgress(pos, dur);
@@ -1162,6 +1181,8 @@ export const PlayerView = ({
 
   const closePlayer = useCallback((): void => {
     saveProgress(positionRef.current, durationRef.current);
+    // Enviar a TV: el receptor deja de anunciar "reproduciendo".
+    reportTvPlaybackStopped();
     onClose();
   }, [saveProgress, onClose]);
 
@@ -1765,7 +1786,7 @@ export const PlayerView = ({
                       <View
                         style={[
                           styles.serverDot,
-                          { backgroundColor: failed ? '#c9a227' : '#2ecc71' },
+                          { backgroundColor: failed ? colors.healthAmber : colors.healthGreen },
                         ]}
                       />
                       <Text style={[styles.ghostLabel, active && styles.serverLabelActive]}>
@@ -1875,7 +1896,7 @@ export const PlayerView = ({
           dots={Object.fromEntries(
             visibleServices.map((s) => [
               s.id,
-              failedIds.has(s.id) ? '#c9a227' : '#2ecc71',
+              failedIds.has(s.id) ? colors.healthAmber : colors.healthGreen,
             ]),
           )}
         />
@@ -1973,25 +1994,25 @@ export const PlayerView = ({
 
       <ProgressBar position={position} duration={duration} />
 
-      <View style={styles.controls}>
-        <Pressable style={styles.ghostBtn} onPress={() => webRef.current?.reload()}>
+      <View style={styles.controlsPhone}>
+        <Pressable style={styles.ghostBtnPhone} onPress={() => webRef.current?.reload()}>
           <View style={styles.btnContent}>
             <Ionicons name="refresh" size={18} color={colors.text} />
             <Text style={styles.ghostLabel}>Recargar</Text>
           </View>
         </Pressable>
         <Pressable
-          style={styles.ghostBtn}
+          style={styles.ghostBtnPhone}
           onPress={() => selectServiceManual(nextServiceId(service, visibleServices))}>
           <Text style={styles.ghostLabel}>Cambiar de servidor</Text>
         </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={markCurrentFailed}>
+        <Pressable style={styles.ghostBtnPhone} onPress={markCurrentFailed}>
           <View style={styles.btnContent}>
             <Ionicons name="thumbs-down" size={18} color={colors.text} />
             <Text style={styles.ghostLabel}>No funciona</Text>
           </View>
         </Pressable>
-        <Pressable style={styles.ghostBtn} onPress={closePlayer}>
+        <Pressable style={styles.ghostBtnPhone} onPress={closePlayer}>
           <View style={styles.btnContent}>
             <Ionicons name="close" size={18} color={colors.text} />
             <Text style={styles.ghostLabel}>Cerrar</Text>
@@ -2109,7 +2130,7 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     backgroundColor: colors.red,
-    borderRadius: 8,
+    borderRadius: 999,
     paddingHorizontal: 14,
     minHeight: 44,
     justifyContent: 'center',
@@ -2153,7 +2174,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.black,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: sizes.cardRadius,
     overflow: 'hidden',
   },
   frameFull: {
@@ -2206,6 +2227,28 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginTop: 12,
+  },
+  // Barra de controles propia en celular (Neón cine): fondo
+  // surfaceElevated con radio superior 16 y botones en píldora.
+  // La barra de TV (tvFullBar + controls/ghostBtn) no se toca.
+  controlsPhone: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+    backgroundColor: colors.surfaceElevated,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: 12,
+  },
+  ghostBtnPhone: {
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   ghostBtn: {
     backgroundColor: colors.bgSoft,

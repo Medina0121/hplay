@@ -19,6 +19,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Dimensions,
   FlatList,
   StyleSheet,
@@ -29,7 +30,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { TitleItem } from '../types';
-import { colors, isTV, screenPad, sizes } from '../theme';
+import { colors, gradientColors, isTV, screenPad, sizes } from '../theme';
 import { backdropUrl, IMG_W185, posterUrl } from '../services/tmdb';
 import { useApp } from '../state/AppProvider';
 import { TvPressable } from './TvFocus';
@@ -59,6 +60,12 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
   const { settings } = useApp();
   const posterUri = posterUrl(item.poster, settings.lowData ? IMG_W185 : undefined);
   const showImage = uri !== '' && !imgFailed;
+  // Fundido entre diapositivas (Neón cine): cada diapositiva
+  // entra con la opacidad animada al montarse.
+  const [fade] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(fade, { toValue: 1, duration: 300, useNativeDriver: true }).start();
+  }, [fade]);
 
   return (
     // Altura explícita: antes la diapositiva solo tenía ancho y el
@@ -66,7 +73,7 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
     // veía vacío (sin imagen ni texto) aunque las flechas
     // funcionaban. Con altura fija, el backdrop y el texto
     // siempre tienen dónde pintarse.
-    <View style={{ width, height: sizes.heroHeight }}>
+    <Animated.View style={{ width, height: sizes.heroHeight, opacity: fade }}>
       <View style={styles.backdrop}>
         {showImage ? (
           <Image
@@ -107,22 +114,40 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
             <Text style={styles.title} numberOfLines={2}>
               {item.title}
             </Text>
-            <Text style={styles.meta}>
-              {[item.year, item.rating ? '★ ' + item.rating : null]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
+            {/* Meta en píldoras pequeñas (Neón cine): año · ★
+                rating · HD, en vez de una sola línea de texto. */}
+            <View style={styles.metaRow}>
+              {item.year ? (
+                <View style={styles.metaPill}>
+                  <Text style={styles.metaPillText}>{item.year}</Text>
+                </View>
+              ) : null}
+              {item.rating ? (
+                <View style={styles.metaPill}>
+                  <Text style={styles.metaPillText}>★ {item.rating}</Text>
+                </View>
+              ) : null}
+              <View style={[styles.metaPill, styles.metaPillHd]}>
+                <Text style={[styles.metaPillText, styles.metaPillHdText]}>HD</Text>
+              </View>
+            </View>
             {item.overview ? (
-              <Text style={styles.overview} numberOfLines={3}>
+              <Text style={styles.overview} numberOfLines={2}>
                 {item.overview}
               </Text>
             ) : null}
             <View style={styles.actions}>
               <TvPressable style={styles.playBtn} onPress={() => onPlay(item)}>
-                <View style={styles.btnContent}>
-                  <Ionicons name="play" size={18} color={colors.white} />
-                  <Text style={styles.playLabel}>Ver ahora</Text>
-                </View>
+                <LinearGradient
+                  colors={gradientColors}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.playGradient}>
+                  <View style={styles.btnContent}>
+                    <Ionicons name="play" size={18} color={colors.white} />
+                    <Text style={styles.playLabel}>Ver ahora</Text>
+                  </View>
+                </LinearGradient>
               </TvPressable>
               <TvPressable style={styles.infoBtn} onPress={() => onInfo(item)}>
                 <Text style={styles.infoLabel}>Más información</Text>
@@ -131,7 +156,7 @@ const HeroSlide = React.memo(({ item, width, onPlay, onInfo }: SlideProps): Reac
           </View>
         </LinearGradient>
       </View>
-    </View>
+    </Animated.View>
   );
 });
 
@@ -143,6 +168,26 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
   // carrusel salía vacío. Con póster basta: la diapositiva ya
   // tiene respaldo con degradado + póster si el backdrop falla.
   const slides = (items || []).filter((it) => it && (it.backdrop || it.poster)).slice(0, 5);
+  const { settings } = useApp();
+  // Precarga (quick win 5): cuando llega el catálogo, los 5
+  // backdrops del héroe se bajan antes de que se vean, para que
+  // la primera diapositiva no entre en blanco. En modo bajo
+  // datos no se precarga nada (así lo promete Ajustes). Depende
+  // de `items` (referencia estable del catálogo), no de `slides`
+  // (se reconstruye en cada render).
+  useEffect(() => {
+    if (settings.lowData) {
+      return;
+    }
+    const urls = (items || [])
+      .filter((it) => it && (it.backdrop || it.poster))
+      .slice(0, 5)
+      .map((s) => backdropUrl(s.backdrop))
+      .filter((u) => u !== '');
+    if (urls.length > 0) {
+      void Image.prefetch(urls, 'memory-disk');
+    }
+  }, [items, settings.lowData]);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const listRef = useRef<FlatList<TitleItem> | null>(null);
@@ -261,9 +306,13 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
       />
       {count > 1 ? (
         <View style={styles.controls}>
-          <TvPressable style={styles.arrow} onPress={goPrev} accessibilityLabel="Anterior destacado">
-            <Text style={styles.arrowText}>‹</Text>
-          </TvPressable>
+          {/* Flechas ‹ › solo en TV (Neón cine): en celular el
+              gesto es el dedo. */}
+          {isTV ? (
+            <TvPressable style={styles.arrow} onPress={goPrev} accessibilityLabel="Anterior destacado">
+              <Text style={styles.arrowText}>‹</Text>
+            </TvPressable>
+          ) : null}
           <View style={styles.dots}>
             {slides.map((s, i) => (
               <TvPressable
@@ -271,13 +320,24 @@ export const HeroCarousel = React.memo(({ items, onPlay, onInfo }: Props): React
                 style={styles.dotHit}
                 onPress={() => goTo(i)}
                 accessibilityLabel={'Ir al destacado ' + (i + 1)}>
-                <View style={[styles.dot, i === index && styles.dotActive]} />
+                {i === index ? (
+                  <LinearGradient
+                    colors={gradientColors}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={[styles.dot, styles.dotActive]}
+                  />
+                ) : (
+                  <View style={styles.dot} />
+                )}
               </TvPressable>
             ))}
           </View>
-          <TvPressable style={styles.arrow} onPress={goNext} accessibilityLabel="Siguiente destacado">
-            <Text style={styles.arrowText}>›</Text>
-          </TvPressable>
+          {isTV ? (
+            <TvPressable style={styles.arrow} onPress={goNext} accessibilityLabel="Siguiente destacado">
+              <Text style={styles.arrowText}>›</Text>
+            </TvPressable>
+          ) : null}
           <Text style={styles.counter}>
             {index + 1} / {count}
           </Text>
@@ -292,6 +352,10 @@ HeroCarousel.displayName = 'HeroCarousel';
 const styles = StyleSheet.create({
   hero: {
     backgroundColor: colors.bg,
+    // Esquinas inferiores redondeadas (Neón cine, solo celular).
+    borderBottomLeftRadius: isTV ? 0 : 24,
+    borderBottomRightRadius: isTV ? 0 : 24,
+    overflow: 'hidden',
   },
   backdrop: {
     flex: 1,
@@ -326,14 +390,35 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.text,
-    fontSize: 30,
+    fontSize: isTV ? 30 : 32,
     fontWeight: '900',
     marginTop: 4,
   },
-  meta: {
+  // Meta en píldoras pequeñas (Neón cine).
+  metaRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 8,
+  },
+  metaPill: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  metaPillText: {
     color: colors.text,
-    marginTop: 4,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  metaPillHd: {
+    borderWidth: 1,
+    borderColor: colors.cyan,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+  },
+  metaPillHdText: {
+    color: colors.cyan,
+    fontWeight: '800',
   },
   overview: {
     color: colors.muted,
@@ -346,11 +431,28 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   playBtn: {
-    backgroundColor: colors.red,
-    borderRadius: 8,
-    paddingHorizontal: 18,
-    minHeight: 44,
+    borderRadius: 999,
+    overflow: 'hidden',
+    minHeight: 48,
     justifyContent: 'center',
+    // Sombra (Neón cine, solo celular).
+    ...(isTV
+      ? null
+      : {
+          elevation: 4,
+          shadowColor: '#000000',
+          shadowOpacity: 0.3,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 2 },
+        }),
+  },
+  playGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    minHeight: 48,
   },
   btnContent: {
     flexDirection: 'row',
@@ -360,12 +462,15 @@ const styles = StyleSheet.create({
   playLabel: {
     color: colors.white,
     fontWeight: '800',
+    fontSize: 16,
   },
   infoBtn: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    borderRadius: 999,
     paddingHorizontal: 18,
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
   },
   infoLabel: {
@@ -396,6 +501,11 @@ const styles = StyleSheet.create({
   dots: {
     flexDirection: 'row',
     gap: 4,
+    // Puntos en píldora (Neón cine).
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
   dotHit: {
     minWidth: 44,

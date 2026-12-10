@@ -18,23 +18,28 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { EpisodeInfo, FullDetail, TitleItem } from '../types';
-import { colors, isTV, screenPad, sizes, spacing, tvSafeBottom, tvSafeTop } from '../theme';
+import type { EpisodeInfo, FullDetail, TitleItem, WatchProvider, WatchProviders } from '../types';
+import { colors, gradientColors, isTV, screenPad, sizes, spacing, tvSafeBottom, tvSafeTop } from '../theme';
 import { useApp } from '../state/AppProvider';
 import { EpisodePicker, WatchControls } from '../components/WatchControls';
 import { TvPressable } from '../components/TvFocus';
+import { SendToTvButton } from '../components/SendToTvButton';
 import { PlayerView } from '../components/PlayerView';
 import { TitleGrid } from '../components/TitleGrid';
+import { PressScale, Skeleton } from '../components/MovieCard';
 import { fmtTime } from '../services/history';
 import { LANGS, serviceById } from '../services/players';
 import {
   FALLBACK_TITLES,
   IMG_W185,
+  IMG_W342,
+  IMG_W45,
   backdropUrl,
   getDetails,
   getRelated,
   getSeasonEpisodes,
   getVideos,
+  getWatchProviders,
   posterUrl,
 } from '../services/tmdb';
 import { getTitlePref } from '../services/titlePrefs';
@@ -50,6 +55,47 @@ import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Detail'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+// "Dónde ver" (v1.7.0, Ola 4D): logos de los proveedores de
+// México (TMDB/JustWatch) agrupados por tipo: Streaming,
+// Alquiler, Compra. Solo informativo, sin navegación y sin
+// ningún elemento enfocable: en TV son filas de texto + logos
+// (View/Image), así que no rompe el foco del control. La misma
+// pieza sirve en celular y en TV; solo cambia el tamaño del logo.
+const WatchProvidersSection = ({
+  providers,
+}: {
+  providers: WatchProviders;
+}): React.JSX.Element => {
+  const groups: { label: string; items: WatchProvider[] }[] = [
+    { label: 'Streaming', items: providers.flatrate },
+    { label: 'Alquiler', items: providers.rent },
+    { label: 'Compra', items: providers.buy },
+  ].filter((g) => g.items.length > 0);
+  return (
+    <View style={styles.providersSection}>
+      <Text style={styles.providersTitle}>Dónde ver</Text>
+      {groups.map((g) => (
+        <View key={g.label} style={styles.providerGroup}>
+          <Text style={styles.providerLabel}>{g.label}</Text>
+          <View style={styles.providerLogos}>
+            {g.items.map((p) => (
+              <Image
+                key={p.id}
+                source={{ uri: IMG_W45 + (p.logo || '') }}
+                style={[styles.providerLogo, isTV && styles.providerLogoTv]}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={0}
+                recyclingKey={'provider-' + p.id}
+              />
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+};
 
 export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const navigation = useNavigation<Nav>();
@@ -77,6 +123,9 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
   const [lang, setLang] = useState(settings.audioPref || settings.lang);
   const [shared, setShared] = useState(false);
   const [playing, setPlaying] = useState(false);
+  // "Dónde ver" (v1.7.0, Ola 4D): proveedores de México por
+  // tipo. null = sin datos (la sección no se muestra).
+  const [providers, setProviders] = useState<WatchProviders | null>(null);
   // Servidores marcados "No funciona" para este título (v1.6.0):
   // puntitos de salud en los selectores de servidor.
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
@@ -117,12 +166,27 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
       setEpisodes([]);
       setArchive(null);
       setTrailerKey(null);
+      setProviders(null);
       try {
         const full = await getDetails(type, id);
         if (cancelled) {
           return;
         }
         setDetail(full);
+        // "Dónde ver" (v1.7.0, Ola 4D): no bloquea la ficha; si
+        // TMDB no trae proveedores, la sección no sale.
+        getWatchProviders(type, id)
+          .then((wp) => {
+            if (
+              !cancelled &&
+              (wp.flatrate.length > 0 || wp.rent.length > 0 || wp.buy.length > 0)
+            ) {
+              setProviders(wp);
+            }
+          })
+          .catch(() => {
+            // Sin proveedores: la sección no se muestra.
+          });
         // Tráiler (Fase 3) y Cine libre (Fase 3, solo películas):
         // no bloquean la ficha; si fallan, los botones no salen.
         getVideos(type, id)
@@ -350,6 +414,12 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
     : detail?.numberOfSeasons
       ? detail.numberOfSeasons + (detail.numberOfSeasons === 1 ? ' temporada' : ' temporadas')
       : null;
+  // Póster grande de la ficha en w342 (quick win 4: w342 solo
+  // en la ficha; en modo bajo datos sigue en w185). El póster
+  // del respaldo sin backdrop (120 px) usa el w185 por defecto.
+  const headPosterUri = detail
+    ? posterUrl(detail.poster, settings.lowData ? IMG_W185 : IMG_W342)
+    : '';
 
   // ===== FICHA DE TV (7 dic 2026) =====
   // La ficha de celular no sirve en TV: el reproductor incrustado
@@ -377,14 +447,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
         {detail ? (
           <>
             <View style={styles.tvRow}>
-              {posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) ? (
+              {headPosterUri ? (
                 <Image
-                  source={{ uri: posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) }}
+                  source={{ uri: headPosterUri }}
                   style={styles.tvPoster}
                   contentFit="cover"
                   cachePolicy="memory-disk"
                   transition={0}
-                  recyclingKey={posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined)}
+                  recyclingKey={headPosterUri}
                 />
               ) : null}
               <View style={styles.tvInfo}>
@@ -533,6 +603,10 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
             <Text style={styles.tvServiceLine}>
               Se reproducirá con {serviceById(service).shortLabel} · {langLabel}
             </Text>
+            {/* "Dónde ver" (v1.7.0, Ola 4D): filas informativas
+                sin elementos enfocables; si no hay proveedores,
+                no se muestra nada. */}
+            {providers ? <WatchProvidersSection providers={providers} /> : null}
 
             <Text style={styles.relatedTitle}>Relacionados</Text>
             {relatedLoading ? (
@@ -582,14 +656,14 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.placeholderInner}>
-            {detail && posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) ? (
+            {detail && posterUrl(detail.poster) ? (
               <Image
-                source={{ uri: posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) }}
+                source={{ uri: posterUrl(detail.poster) }}
                 style={styles.placeholderPoster}
                 contentFit="cover"
                 cachePolicy="memory-disk"
                 transition={0}
-                recyclingKey={posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined)}
+                recyclingKey={posterUrl(detail.poster)}
               />
             ) : null}
           </View>
@@ -603,9 +677,20 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
 
       <View style={styles.body}>
         {loading && !detail ? (
-          <View style={styles.loadingRow}>
-            <ActivityIndicator color={colors.text} />
-            <Text style={styles.muted}>Cargando ficha completa…</Text>
+          // Esqueletos (quick win 7): póster + título + líneas de
+          // texto con pulso, en vez de "Cargando ficha completa…".
+          // La rama de TV sigue con su texto (la TV no cambia).
+          <View style={styles.skeletonWrap}>
+            <View style={styles.skeletonHead}>
+              <Skeleton width={110} height={165} radius={10} />
+              <View style={styles.skeletonHeadText}>
+                <Skeleton width="90%" height={24} />
+                <Skeleton width="60%" height={16} />
+              </View>
+            </View>
+            <Skeleton width="100%" height={16} />
+            <Skeleton width="85%" height={16} />
+            <Skeleton width="70%" height={16} />
           </View>
         ) : null}
         {loadError && !detail ? <Text style={styles.error}>{loadError}</Text> : null}
@@ -613,25 +698,45 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
         {detail ? (
           <>
             <View style={styles.head}>
-              {posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) ? (
+              {headPosterUri ? (
                 <Image
-                  source={{ uri: posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined) }}
+                  source={{ uri: headPosterUri }}
                   style={styles.poster}
                   contentFit="cover"
                   cachePolicy="memory-disk"
                   transition={0}
-                  recyclingKey={posterUrl(detail.poster, settings.lowData ? IMG_W185 : undefined)}
+                  recyclingKey={headPosterUri}
                 />
               ) : null}
               <View style={styles.headInfo}>
                 <Text style={styles.title}>{detail.title}</Text>
-                <Text style={styles.meta}>
-                  {detail.rating ? '★ ' + detail.rating + '  ' : ''}
-                  {detail.year ? detail.year + '  ' : ''}
-                  <Text style={styles.hd}>HD</Text>
-                  {'  ' + (isTv ? 'Serie' : 'Película')}
-                  {durationText ? '  ' + durationText : ''}
-                </Text>
+                {/* Meta en píldoras pequeñas (Neón cine): año,
+                    duración, HD (cian), ★ rating (dorado), tipo. */}
+                <View style={styles.metaPills}>
+                  {detail.year ? (
+                    <View style={styles.metaPill}>
+                      <Text style={styles.metaPillText}>{detail.year}</Text>
+                    </View>
+                  ) : null}
+                  {durationText ? (
+                    <View style={styles.metaPill}>
+                      <Text style={styles.metaPillText}>{durationText}</Text>
+                    </View>
+                  ) : null}
+                  <View style={[styles.metaPill, styles.metaPillHd]}>
+                    <Text style={[styles.metaPillText, styles.metaPillHdText]}>HD</Text>
+                  </View>
+                  {detail.rating ? (
+                    <View style={styles.metaPill}>
+                      <Text style={[styles.metaPillText, styles.metaPillGold]}>
+                        ★ {detail.rating}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.metaPill}>
+                    <Text style={styles.metaPillText}>{isTv ? 'Serie' : 'Película'}</Text>
+                  </View>
+                </View>
               </View>
             </View>
 
@@ -666,6 +771,10 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
               </Text>
             ) : null}
 
+            {/* "Dónde ver" (v1.7.0, Ola 4D): con el resto de la
+                ficha; si no hay proveedores, no se muestra nada. */}
+            {providers ? <WatchProvidersSection providers={providers} /> : null}
+
             {isTv ? (
               <EpisodePicker
                 seasons={detail.seasons}
@@ -692,14 +801,37 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
             ) : null}
 
             <View style={styles.actions}>
-              <Pressable style={styles.playBtn} onPress={play}>
-                <View style={styles.btnContent}>
-                  <Ionicons name="play" size={18} color={colors.white} />
-                  <Text style={styles.playLabel}>Reproducir</Text>
-                </View>
-              </Pressable>
+              {/* Reproducir a ancho completo en píldora con
+                  degradado + sombra (Neón cine). */}
+              <PressScale style={styles.playBtn} onPress={play}>
+                <LinearGradient
+                  colors={gradientColors}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.playGradient}>
+                  <View style={styles.btnContent}>
+                    <Ionicons name="play" size={18} color={colors.white} />
+                    <Text style={styles.playLabel}>Reproducir</Text>
+                  </View>
+                </LinearGradient>
+              </PressScale>
+              {/* Enviar a TV (v1.7.0, Ola 2A): solo en celular
+                  (el componente devuelve null en TV, y la rama
+                  de TV de esta pantalla ni lo monta). Manda el
+                  título con el servidor e idioma elegidos y el
+                  minuto guardado, si lo hay. */}
+              <SendToTvButton
+                item={detail}
+                season={season}
+                episode={episode}
+                service={service}
+                lang={lang}
+                resumePosition={resumeEntry?.position ?? 0}
+              />
+              {/* Cine libre en píldora violeta (Neón cine), debajo
+                  de Reproducir. */}
               {archive ? (
-                <Pressable
+                <PressScale
                   style={styles.archiveBtn}
                   onPress={() =>
                     navigation.navigate('ArchivePlayer', {
@@ -709,50 +841,56 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                     })
                   }>
                   <View style={styles.btnContent}>
-                    <Ionicons name="film" size={18} color={colors.black} />
+                    <Ionicons name="film" size={18} color={colors.white} />
                     <Text style={styles.archiveLabel}>Cine libre · Mejor opción</Text>
                   </View>
-                </Pressable>
+                </PressScale>
               ) : null}
-              {trailerKey ? (
-                <Pressable
-                  style={styles.ghostBtn}
-                  onPress={() =>
-                    navigation.navigate('Trailer', {
-                      youtubeKey: trailerKey,
-                      title: detail.title,
-                    })
-                  }>
-                  <View style={styles.btnContent}>
-                    <Ionicons name="play-circle" size={18} color={colors.text} />
-                    <Text style={styles.ghostLabel}>Ver tráiler</Text>
+              {/* Acciones circulares con icono y etiqueta pequeña
+                  (Neón cine): Mi lista, Tráiler, Compartir. */}
+              <View style={styles.circleRow}>
+                <PressScale onPress={() => toggleFav(detail)} style={styles.circleAction}>
+                  <View
+                    style={[
+                      styles.circleBtn,
+                      inMyList(detail.id, detail.type) && styles.favActive,
+                    ]}>
+                    <Ionicons
+                      name={inMyList(detail.id, detail.type) ? 'heart' : 'heart-outline'}
+                      size={22}
+                      color={inMyList(detail.id, detail.type) ? colors.pink : colors.text}
+                    />
                   </View>
-                </Pressable>
-              ) : null}
-              <Pressable
-                style={[styles.ghostBtn, inMyList(detail.id, detail.type) && styles.favActive]}
-                onPress={() => toggleFav(detail)}>
-                <View style={styles.btnContent}>
-                  <Ionicons
-                    name={inMyList(detail.id, detail.type) ? 'heart' : 'heart-outline'}
-                    size={18}
-                    color={inMyList(detail.id, detail.type) ? colors.pink : colors.text}
-                  />
-                  <Text style={styles.ghostLabel}>
+                  <Text style={styles.circleLabel}>
                     {inMyList(detail.id, detail.type) ? 'En mi lista' : 'Mi lista'}
                   </Text>
-                </View>
-              </Pressable>
-              <Pressable style={styles.ghostBtn} onPress={shareTitle}>
-                <View style={styles.btnContent}>
-                  <Ionicons
-                    name={shared ? 'checkmark' : 'share-social'}
-                    size={18}
-                    color={colors.text}
-                  />
-                  <Text style={styles.ghostLabel}>{shared ? 'Compartido' : 'Compartir'}</Text>
-                </View>
-              </Pressable>
+                </PressScale>
+                {trailerKey ? (
+                  <PressScale
+                    onPress={() =>
+                      navigation.navigate('Trailer', {
+                        youtubeKey: trailerKey,
+                        title: detail.title,
+                      })
+                    }
+                    style={styles.circleAction}>
+                    <View style={styles.circleBtn}>
+                      <Ionicons name="play-circle" size={22} color={colors.text} />
+                    </View>
+                    <Text style={styles.circleLabel}>Ver tráiler</Text>
+                  </PressScale>
+                ) : null}
+                <PressScale onPress={shareTitle} style={styles.circleAction}>
+                  <View style={styles.circleBtn}>
+                    <Ionicons
+                      name={shared ? 'checkmark' : 'share-social'}
+                      size={22}
+                      color={colors.text}
+                    />
+                  </View>
+                  <Text style={styles.circleLabel}>{shared ? 'Compartido' : 'Compartir'}</Text>
+                </PressScale>
+              </View>
             </View>
 
             {/* El reproductor solo vive mientras esta ficha tiene el
@@ -766,9 +904,9 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
                   if (scrollToPlayerRef.current) {
                     scrollToPlayerRef.current = false;
                     // layout.y es relativo al body; el body empieza
-                    // en el contenido en 260 (backdrop o placeholder)
-                    // - 60 (marginTop) = 200 siempre.
-                    const bodyTop = 200;
+                    // en el contenido en 300 (backdrop o placeholder)
+                    // - 60 (marginTop) = 240 siempre.
+                    const bodyTop = 240;
                     scrollRef.current?.scrollTo({
                       y: Math.max(0, bodyTop + e.nativeEvent.layout.y - 8),
                       animated: true,
@@ -791,7 +929,11 @@ export const DetailScreen = ({ route }: Props): React.JSX.Element => {
 
         <Text style={styles.relatedTitle}>Relacionados</Text>
         {relatedLoading ? (
-          <Text style={styles.muted}>Cargando relacionados…</Text>
+          <View style={styles.skeletonRelatedRow}>
+            <Skeleton width={110} height={165} radius={10} />
+            <Skeleton width={110} height={165} radius={10} />
+            <Skeleton width={110} height={165} radius={10} />
+          </View>
         ) : (
           <TitleGrid
             items={related}
@@ -812,14 +954,14 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     width: '100%',
-    height: 260,
+    height: 300,
   },
   backdropFade: {
     flex: 1,
   },
   backdropPlaceholder: {
     width: '100%',
-    height: 260,
+    height: 300,
     overflow: 'hidden',
   },
   placeholderInner: {
@@ -843,6 +985,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     marginTop: -60,
   },
+  // Esqueletos de carga (quick win 7, solo celular).
+  skeletonWrap: {
+    gap: 10,
+    marginTop: 24,
+  },
+  skeletonHead: {
+    flexDirection: 'row',
+    gap: 14,
+    alignItems: 'flex-end',
+  },
+  skeletonHeadText: {
+    flex: 1,
+    gap: 10,
+    paddingBottom: 4,
+  },
+  skeletonRelatedRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
   loadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -862,10 +1024,18 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   poster: {
-    width: 110,
+    width: 120,
     aspectRatio: 2 / 3,
     borderRadius: 10,
     backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+    // Sombra (Neón cine, solo celular; la TV usa tvPoster).
+    elevation: 4,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
   headInfo: {
     flex: 1,
@@ -873,17 +1043,49 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.text,
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '900',
   },
-  meta: {
-    color: colors.text,
-    marginTop: 6,
-    lineHeight: 20,
+  // Meta en píldoras pequeñas (Neón cine).
+  metaPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
   },
+  metaPill: {
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  metaPillText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  metaPillHd: {
+    borderColor: colors.cyan,
+  },
+  metaPillHdText: {
+    color: colors.cyan,
+    fontWeight: '800',
+  },
+  metaPillGold: {
+    color: colors.gold,
+  },
+  // `hd` y `ghostLabel` los usa la rama de TV (tvMeta y los
+  // botones tvGhostBtn): no se quitan aunque la rama de celular
+  // ya no los use.
   hd: {
     color: colors.cyan,
     fontWeight: '800',
+  },
+  ghostLabel: {
+    color: colors.text,
+    fontWeight: '700',
   },
   overview: {
     color: colors.text,
@@ -898,7 +1100,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   chip: {
-    backgroundColor: colors.bgSoft,
+    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 20,
@@ -919,6 +1121,44 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontWeight: '700',
   },
+  // "Dónde ver" (v1.7.0, Ola 4D): título de sección + grupos
+  // (Streaming/Alquiler/Compra) con sus logos en w45. Solo
+  // informativo: sin Pressable ni foco.
+  providersSection: {
+    marginTop: spacing.xl,
+  },
+  providersTitle: {
+    color: colors.text,
+    fontSize: sizes.titleFont,
+    fontWeight: '800',
+  },
+  providerGroup: {
+    marginTop: spacing.md,
+  },
+  providerLabel: {
+    color: colors.muted,
+    fontSize: sizes.smallFont,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  providerLogos: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  providerLogo: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  providerLogoTv: {
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+  },
   actions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -926,23 +1166,35 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   playBtn: {
-    backgroundColor: colors.red,
-    borderRadius: 10,
-    paddingHorizontal: 22,
+    width: '100%',
+    borderRadius: 999,
+    overflow: 'hidden',
     minHeight: 52,
+    // Sombra (Neón cine).
+    elevation: 4,
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  playGradient: {
+    flex: 1,
+    minHeight: 52,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  // Cine libre (Fase 3): botón destacado en cian, distinto del
-  // Reproducir rojo, para que se vea que es otra fuente.
+  // Cine libre (Neón cine): botón secundario en píldora violeta,
+  // a ancho completo debajo de Reproducir (hoy cian plano).
   archiveBtn: {
-    backgroundColor: colors.cyan,
-    borderRadius: 10,
-    paddingHorizontal: 22,
+    width: '100%',
+    backgroundColor: colors.violet,
+    borderRadius: 999,
     minHeight: 52,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   archiveLabel: {
-    color: colors.black,
+    color: colors.white,
     fontWeight: '800',
     fontSize: 16,
   },
@@ -956,21 +1208,34 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 16,
   },
-  ghostBtn: {
+  // Acciones circulares con etiqueta pequeña (Neón cine).
+  circleRow: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 20,
+    marginTop: 4,
+  },
+  circleAction: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  circleBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: colors.bgSoft,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 18,
-    minHeight: 52,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  circleLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '600',
   },
   favActive: {
     borderColor: colors.pink,
-  },
-  ghostLabel: {
-    color: colors.text,
-    fontWeight: '700',
   },
   playerWrap: {
     marginTop: spacing.lg,

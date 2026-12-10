@@ -7,8 +7,23 @@
       },
       "package": "com.medina0121.hplay",
       "permissions": [
-        "android.permission.REQUEST_INSTALL_PACKAGES"
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE"
       ]
+    },
+    "ios": {
+      "infoPlist": {
+        "NSBonjourServices": [
+          "_hplay._tcp"
+        ],
+        "NSLocalNetworkUsageDescription": "H!Play usa la red local para descubrir dispositivos Cast y teles con H!Play en tu WiFi."
+      }
     },
     "icon": "./assets/images/icon-760x760.png",
     "name": "H!Play",
@@ -42,12 +57,14 @@
       "expo-font",
       "expo-image",
       "expo-sharing",
-      "expo-video"
+      "expo-video",
+      "react-native-google-cast",
+      "./plugins/withForegroundService"
     ],
     "scheme": "hplay",
     "slug": "hplay",
     "userInterfaceStyle": "dark",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },

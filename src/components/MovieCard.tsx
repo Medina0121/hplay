@@ -5,14 +5,14 @@
 // en la ficha del título, no en la tarjeta. En TV, el foco del
 // control remoto pinta el borde con el degradado (vía onFocus/onBlur).
 
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { PressableProps } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { TitleItem } from '../types';
-import { colors, gradientColors, sizes } from '../theme';
-import { IMG_W185, posterUrl } from '../services/tmdb';
-import { useApp } from '../state/AppProvider';
+import { cardGap, colors, gradientColors, isTV, sizes } from '../theme';
+import { posterUrl } from '../services/tmdb';
 
 interface Props {
   item: TitleItem;
@@ -25,6 +25,101 @@ interface Props {
   width?: number;
 }
 
+// Alto del bloque de texto debajo del póster (Neón cine, solo
+// celular): título a 2 líneas (34) + meta (16) + márgenes (8).
+// En TV la tarjeta es solo póster y es 0. Las listas (TitleRow,
+// TitleGrid) calculan su getItemLayout con esta constante, así
+// que el alto de cada tarjeta es fijo y conocido.
+// Título 13/700 a 2 líneas (lineHeight 17, minHeight 34) y meta
+// 12/600 a 1 línea (lineHeight 16, minHeight 16): con el texto
+// vacío la tarjeta mide lo mismo y las filas no se descuadran.
+export const CARD_TEXT_HEIGHT = isTV ? 0 : 58;
+
+// Alto total de una tarjeta dado su ancho: póster 2:3 + texto
+// debajo (0 en TV). Lo usan TitleRow/TitleGrid para su
+// getItemLayout: las tarjetas tienen tamaño fijo conocido, así
+// que la lista no tiene que medir cada ítem al hacer scroll.
+export const cardHeightForWidth = (width: number): number =>
+  width * 1.5 + CARD_TEXT_HEIGHT;
+
+// Animación de presión (Neón cine, sin librerías nuevas): al
+// tocar, escala a 0.96 con Animated y vuelve a 1 al soltar.
+// Solo en celular: en TV no hay toque y el foco ya es visible.
+export const PressScale = ({
+  children,
+  onPressIn,
+  onPressOut,
+  ...rest
+}: PressableProps): React.JSX.Element => {
+  const [scale] = useState(() => new Animated.Value(1));
+  const animate = (to: number): void => {
+    if (isTV) {
+      return;
+    }
+    Animated.timing(scale, { toValue: to, duration: 100, useNativeDriver: true }).start();
+  };
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <Pressable
+        {...rest}
+        onPressIn={(e) => {
+          animate(0.96);
+          onPressIn?.(e);
+        }}
+        onPressOut={(e) => {
+          animate(1);
+          onPressOut?.(e);
+        }}>
+        {children}
+      </Pressable>
+    </Animated.View>
+  );
+};
+
+// Esqueleto de carga (quick win 7): rectángulo gris oscuro con
+// pulso, en vez del texto "Cargando…". Sin librerías nuevas: solo
+// Animated. Se usa en Inicio, Detalle y Buscar mientras llega
+// TMDB.
+export const Skeleton = ({
+  width,
+  height,
+  radius,
+  style,
+}: {
+  width?: number | string;
+  height?: number | string;
+  radius?: number;
+  style?: object;
+}): React.JSX.Element => {
+  const [opacity] = useState(() => new Animated.Value(0.4));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.4, duration: 700, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [opacity]);
+  return (
+    <Animated.View
+      style={[
+        {
+          width,
+          height,
+          borderRadius: radius ?? 8,
+          backgroundColor: colors.bgCard,
+          opacity,
+        },
+        style,
+      ]}
+    />
+  );
+};
+
 // React.memo: las filas re-renderizan al cambiar el catálogo; la
 // tarjeta solo cambia si cambia su título o su ancho. La imagen es
 // expo-image (caché en disco + downsampling) en vez de Image: en el
@@ -34,25 +129,34 @@ export const MovieCard = React.memo(({ item, onSelect, rank, width }: Props): Re
   // Si el póster falla (red lenta, TMDB caído), antes quedaba la
   // tarjeta en negro/gris vacía. Ahora se muestra el título.
   const [imgFailed, setImgFailed] = useState(false);
-  // Modo bajo datos (v1.4.0, Fase 1): pósters en w185 en vez de
-  // w342. Se aplica igual en Home (Seguir viendo), Historial, la
-  // ficha de Detalle y el respaldo del héroe: cualquier póster
-  // pasa por posterUrl con el tamaño según settings.lowData. La
-  // fase 3 usará el mismo flag para desactivar el autoplay de
-  // tráilers; los backdrops (w780) no cambian.
-  const { settings } = useApp();
-  const uri = posterUrl(item.poster, settings.lowData ? IMG_W185 : undefined);
+  // Pósters en w185 por defecto (quick win 4): las tarjetas miden
+  // 122-168 px y w342 era el doble de píxel del necesario. En
+  // modo bajo datos ya era w185; ahora es el tamaño de todas las
+  // listas. Solo la ficha de Detalle pide w342 explícito.
+  const uri = posterUrl(item.poster);
   const showImage = Boolean(uri) && !imgFailed;
+  // Escala de presión (Neón cine): 0.96 al tocar, 1 al soltar.
+  const [scale] = useState(() => new Animated.Value(1));
+  const animatePress = (to: number): void => {
+    if (isTV) {
+      return;
+    }
+    Animated.timing(scale, { toValue: to, duration: 100, useNativeDriver: true }).start();
+  };
+  const metaParts = [item.year, item.rating ? '★ ' + item.rating : null].filter(Boolean);
   return (
-    <View
+    <Animated.View
       style={[
         styles.wrap,
         focused && styles.wrapFocused,
         width !== undefined ? { width, marginRight: 0 } : null,
+        { transform: [{ scale }] },
       ]}>
       <Pressable
         style={styles.card}
         onPress={() => onSelect(item)}
+        onPressIn={() => animatePress(0.96)}
+        onPressOut={() => animatePress(1)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}>
         {showImage ? (
@@ -88,7 +192,20 @@ export const MovieCard = React.memo(({ item, onSelect, rank, width }: Props): Re
           </Text>
         ) : null}
       </Pressable>
-    </View>
+      {/* Título y meta debajo del póster (Neón cine, solo
+          celular): antes el título solo se leía en el propio
+          póster. En TV la tarjeta sigue siendo solo póster. */}
+      {!isTV ? (
+        <>
+          <Text style={styles.cardTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <Text style={styles.cardMeta} numberOfLines={1}>
+            {metaParts.join(' · ')}
+          </Text>
+        </>
+      ) : null}
+    </Animated.View>
   );
 });
 
@@ -97,10 +214,21 @@ MovieCard.displayName = 'MovieCard';
 const styles = StyleSheet.create({
   wrap: {
     width: sizes.cardWidth,
-    marginRight: 10,
+    marginRight: cardGap,
     borderRadius: sizes.cardRadius,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderWidth: 1,
+    borderColor: colors.border,
+    // Sombra suave (Neón cine, solo celular): antes el póster
+    // se perdía contra el fondo. En TV no hay sombra.
+    ...(isTV
+      ? null
+      : {
+          elevation: 4,
+          shadowColor: '#000000',
+          shadowOpacity: 0.25,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 2 },
+        }),
   },
   wrapFocused: {
     borderColor: colors.cyan,
@@ -110,6 +238,26 @@ const styles = StyleSheet.create({
     borderRadius: sizes.cardRadius,
     overflow: 'hidden',
     backgroundColor: colors.bgCard,
+  },
+  // Título 13/700 a 2 líneas + meta 12/600 debajo del póster
+  // (Neón cine, solo celular). Alturas fijas (ver
+  // CARD_TEXT_HEIGHT): la tarjeta mide lo mismo con el texto
+  // vacío y las filas no se descuadran.
+  cardTitle: {
+    color: colors.text,
+    fontSize: sizes.cardTitleFont,
+    fontWeight: '700',
+    lineHeight: 17,
+    minHeight: 34,
+    marginTop: 6,
+  },
+  cardMeta: {
+    color: colors.muted,
+    fontSize: sizes.cardMetaFont,
+    fontWeight: '600',
+    lineHeight: 16,
+    minHeight: 16,
+    marginTop: 2,
   },
   poster: {
     width: '100%',
@@ -154,25 +302,40 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   ratingText: {
-    color: '#ffd700',
+    color: colors.gold,
     fontSize: 11,
     fontWeight: '700',
   },
+  // Top 10: el número grande ahora es blanco con sombra roja
+  // (antes negro con sombra roja, poco legible). Un degradado de
+  // verdad en el texto exigiría una librería nueva; esto es lo
+  // más cercano con lo que hay.
   rank: {
     position: 'absolute',
     left: -6,
     bottom: -8,
     fontSize: 64,
     fontWeight: '900',
-    color: colors.bg,
+    color: colors.white,
     textShadowColor: colors.red,
     textShadowOffset: { width: 2, height: 2 },
     textShadowRadius: 0,
   },
   gradBtn: {
-    borderRadius: 10,
+    borderRadius: 999,
     overflow: 'hidden',
     minHeight: 48,
+    flex: 1,
+    // Sombra suave (Neón cine, solo celular).
+    ...(isTV
+      ? null
+      : {
+          elevation: 4,
+          shadowColor: '#000000',
+          shadowOpacity: 0.25,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 2 },
+        }),
   },
   gradInner: {
     flex: 1,
@@ -195,7 +358,7 @@ export const GradientButton = ({
   label: string;
   onPress: () => void;
 }): React.JSX.Element => (
-  <Pressable onPress={onPress} style={styles.gradBtn}>
+  <PressScale onPress={onPress} style={styles.gradBtn}>
     <LinearGradient
       colors={gradientColors}
       start={{ x: 0, y: 0 }}
@@ -203,5 +366,5 @@ export const GradientButton = ({
       style={styles.gradInner}>
       <Text style={styles.gradLabel}>{label}</Text>
     </LinearGradient>
-  </Pressable>
+  </PressScale>
 );
