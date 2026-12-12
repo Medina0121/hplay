@@ -58,7 +58,12 @@
       "expo-image",
       "expo-sharing",
       "expo-video",
-      "react-native-google-cast",
+      [
+        "react-native-google-cast",
+        {
+          "androidPlayServicesCastFrameworkVersion": "22.3.1"
+        }
+      ],
       "./plugins/withForegroundService"
     ],
     "scheme": "hplay",
