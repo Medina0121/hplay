@@ -9,8 +9,9 @@
 // El celular manda la URL y la TV descarga el mp4 sola; el celular
 // queda de control remoto (play/pausa, desconectar).
 //
-// DLNA: expo-ssdp 0.0.4 descubre renderers (M-SEARCH) y el control
-// es SOAP a mano con fetch(): SetAVTransportURI / Play / Pause /
+// DLNA: el descubrimiento SSDP es propio (services/ssdp.ts,
+// M-SEARCH con react-native-udp) y el control es SOAP a mano con
+// fetch(): SetAVTransportURI / Play / Pause /
 // Seek / GetPositionInfo (progreso por polling, cada 5 s).
 //
 // Límites honestos (del spike):
@@ -31,13 +32,8 @@ import GoogleCast, {
   MediaStreamType,
   PlayServicesState,
 } from 'react-native-google-cast';
-import {
-  isAvailable as ssdpAvailable,
-  search as ssdpSearch,
-  SearchTargets,
-  SsdpUnavailableError,
-} from 'expo-ssdp';
-import type { SsdpDevice } from 'expo-ssdp';
+import { searchMediaRenderers } from './ssdp';
+import type { SsdpDevice } from './ssdp';
 
 export interface ExternalCastMedia {
   url: string;
@@ -642,16 +638,6 @@ const disconnectCast = async (stopCasting: boolean = true): Promise<void> => {
 const discoverDlna = async (
   timeoutMs: number = DLNA_DISCOVER_TIMEOUT_MS,
 ): Promise<void> => {
-  if (!ssdpAvailable) {
-    setState({
-      kind: 'dlna',
-      phase: 'error',
-      error:
-        'DLNA no está disponible en este celular (falta el módulo nativo). ' +
-        'Prueba con un development build nuevo.',
-    });
-    return;
-  }
   setState({
     kind: 'dlna',
     phase: 'discovering',
@@ -661,20 +647,8 @@ const discoverDlna = async (
   });
   let devices: SsdpDevice[];
   try {
-    devices = await ssdpSearch({
-      searchTargets: [SearchTargets.MEDIA_RENDERER],
-      timeoutMs,
-    });
-  } catch (e) {
-    if (e instanceof SsdpUnavailableError) {
-      setState({
-        phase: 'error',
-        error:
-          'DLNA no está disponible en este celular (falta el módulo nativo). ' +
-          'Prueba con un development build nuevo.',
-      });
-      return;
-    }
+    devices = await searchMediaRenderers(timeoutMs);
+  } catch {
     setState({
       phase: 'error',
       error: 'No se pudo buscar teles DLNA. Revisa el WiFi e inténtalo de nuevo.',
